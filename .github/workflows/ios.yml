@@ -117,11 +117,13 @@ jobs:
           cd ios
           /usr/libexec/PlistBuddy -c "Set :teamID $APPLE_TEAM_ID" ExportOptions.plist 2>/dev/null \
             || /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" ExportOptions.plist
+          # The archive is built unsigned: automatic signing at archive time asks Apple for a
+          # development profile, which needs a registered iPhone or iPad. The App Store signing
+          # happens at export, with a cloud-managed distribution certificate (no device needed).
           xcodebuild -project Strativis.xcodeproj -scheme Strativis -configuration Release \
             -destination "generic/platform=iOS" -archivePath build/Strativis.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGNING_ALLOWED=NO \
             archive
           xcodebuild -exportArchive -archivePath build/Strativis.xcarchive \
             -exportOptionsPlist ExportOptions.plist -exportPath build/export \
