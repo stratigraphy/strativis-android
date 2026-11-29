@@ -1,0 +1,40 @@
+{
+  "name": "Strativis",
+  "subtitle": "Sedimentary logs, from the field to publication",
+  "description": "Strativis by Dr Michiel Arts: draw publication-ready sedimentary logs on your iPhone or iPad, fully offline.",
+  "nsfw": false,
+  "iconURL": "https://stratigraphy.github.io/strativis-android/icon-512.png",
+  "website": "https://github.com/stratigraphy/strativis-android",
+  "tintColor": "#1f3a4d",
+  "apps": [
+    {
+      "name": "Strativis",
+      "bundleIdentifier": "org.strativis.app",
+      "developerName": "Michiel Arts",
+      "subtitle": "Sedimentary logs in the field",
+      "localizedDescription": "Draw publication-ready sedimentary logs in the field, with colours and symbols, in 15 languages. Log bed by bed, about 190 symbols and 70 lithology patterns, compass-clinometer, print-ready PDF at true vertical scales, and direct R export (Strativis, StratigrapheR, WaverideR, astrochron, DecomposeR). No account, no adverts, no tracking: your data stays on your device.",
+      "iconURL": "https://stratigraphy.github.io/strativis-android/icon-512.png",
+      "tintColor": "#1f3a4d",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "1.8.3",
+          "buildVersion": "37",
+          "date": "2026-11-28",
+          "downloadURL": "https://github.com/stratigraphy/strativis-android/releases/download/v1.8.3/Strativis-unsigned.ipa",
+          "size": 0,
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocationWhenInUseUsageDescription": "Strativis reads your position only when you tap \"Get GPS position\", to fill in the latitude, longitude and elevation of the section. The position stays on your device.",
+          "NSCameraUsageDescription": "Strativis uses the camera when you take a photo of a bed or pick a rock colour from an outcrop photo. The photos stay on your device.",
+          "NSPhotoLibraryUsageDescription": "Strativis lets you choose an outcrop or core photo from your photo library to attach to a bed or pick a rock colour. Chosen photos stay on your device.",
+          "NSMotionUsageDescription": "Strativis uses the motion and compass sensors for the compass-clinometer (dip, dip direction, trend and plunge)."
+        }
+      }
+    }
+  ]
+}

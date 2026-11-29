@@ -278,7 +278,7 @@ other.</p>` },
     again.</li>
   <li>The line below shows the vertical scale, the page size and the drawing time.</li>
 </ul>
-<p><b>PDF</b> (top right) writes the document: Android asks where to save it. The PDF is made of
+<p><b>PDF</b> (top right) writes the document: the phone asks where to save it. The PDF is made of
 vector graphics, ready for printing or for editing in a drawing program.</p>` },
   {
     id: 'files', title: 'Files and exports', html: `
@@ -286,11 +286,14 @@ vector graphics, ready for printing or for editing in a drawing program.</p>` },
 <dl>
   <dt>Save section (.strata.json)</dt><dd>The section as one file, to keep a copy, to move it
     to another phone or to open it in the Strativis desktop app or in R.</dd>
-  <dt>Open project(s)</dt><dd>Opens one or more .strata.json files as new sections.</dd>
+  <dt>Open project / backup (.json, .zip)</dt><dd>Opens one or more <i>.strata.json</i> files or full
+    <i>.zip</i> export backups (including all sections and their outcrop photos from a
+    <i>photos</i> folder).</dd>
   <dt>Export section for R (ZIP)</dt><dd>The section file, its tables (beds, symbols, units,
     orientations, photos, samples, curves, metadata as CSV), the photos (in a photos folder), a regularly sampled series, the PDF and an R script
-    (<i>load_section.R</i>) that loads everything in R with the Strativis and lithoglyph
-    packages.</dd>
+    (<i>load_section.R</i>) that loads everything in R directly with the CRAN packages
+    <i>StratigrapheR</i>, <i>WaverideR</i>, <i>astrochron</i> and <i>DecomposeR</i> (and with the
+    companion R packages <i>Strativis</i> and <i>lithoglyph</i>, currently in development).</dd>
   <dt>Export all sections (ZIP)</dt><dd>The same for every section.</dd>
   <dt>Export beds (CSV)</dt><dd>The bed table for a spreadsheet.</dd>
   <dt>Import beds (CSV)</dt><dd>Reads beds from a spreadsheet with the same columns as the export
@@ -301,43 +304,179 @@ vector graphics, ready for printing or for editing in a drawing program.</p>` },
     pages) to finish a figure in Inkscape or Illustrator.</dd>
 </dl>` },
   {
-    id: 'about', title: 'About', html: `
-<p>Strativis is free and open source, without adverts or accounts. The drawings follow the
-conventions of sedimentary logging (lithology patterns, grain-size profile, contacts, relief and
-symbols); the R packages <i>lithoglyph</i> and <i>Strativis</i> make the same logs on a computer.
-If you publish a log made with Strativis, please cite Strativis and StratigrapheR (Wouters et
-al. 2021).</p>` }
+    id: 'faq', title: 'FAQ & troubleshooting', html: `
+<dl>
+  <dt>How do I back up or sync my sections and photos to Google Drive, iCloud or Nextcloud?</dt>
+  <dd>Open the menu (&#8942;) and tap <i>Export section for R (ZIP)</i> (or <i>Export all sections
+    (ZIP)</i>) and save the <i>.zip</i> file into your cloud drive folder. To restore on any phone
+    or tablet, tap <i>Open project / backup (.json, .zip)&hellip;</i> and select that <i>.zip</i>:
+    Strativis restores every section together with its outcrop photos, with no account or server
+    required.</dd>
+  <dt>Why does Preview say &ldquo;the log is wider than the page&rdquo;?</dt>
+  <dd>When several sample and proxy curve columns are shown side by side, open <b>Layout</b> and
+    switch <i>Orientation</i> to <b>landscape</b>, choose <b>A3</b> or <b>Fit</b> for <i>Page</i>,
+    or reduce <i>Description width</i>.</dd>
+  <dt>How do I get reliable compass-clinometer readings?</dt>
+  <dd>Set your local <i>Magnetic declination</i> in <b>Layout</b>, keep the phone away from hammers,
+    magnets and steel clasps, wave the phone in a figure-8 if the azimuth drifts, and wait until the
+    status says <i>Steady</i> before tapping <i>Save</i>.</dd>
+  <dt>How do I analyse my log in R (StratigrapheR, WaverideR, astrochron, DecomposeR)?</dt>
+  <dd>Unzip the <i>Export section for R (ZIP)</i> archive on your computer and run
+    <i>load_section.R</i>: its CSV tables (<i>beds.csv</i>, <i>proxy.csv</i>,
+    <i>curves_wide.csv</i>) and helper code work immediately with the CRAN packages
+    <i>StratigrapheR</i>, <i>WaverideR</i>, <i>astrochron</i> and <i>DecomposeR</i> (as well as the
+    companion R packages <i>Strativis</i> and <i>lithoglyph</i>, currently in development and not
+    yet on CRAN).</dd>
+  <dt>Does Strativis work completely offline?</dt>
+  <dd>Yes. Every tool, lithology pattern, stereonet, PDF renderer and manual chapter runs on your
+    device without internet access, adverts or tracking.</dd>
+</dl>` },
+  {
+    id: 'about', title: 'About & references', html: `
+<p>Strativis is free and open-source scientific software (GPL-3), without adverts, accounts or
+tracking, developed by Dr Michiel Arts (Sedimentary Petrology, Department of Geology,
+Universit&eacute; de Li&egrave;ge, Belgium). If you publish a log or dataset made with Strativis,
+please cite <i>Strativis</i>, <i>StratigrapheR</i> (Wouters et al. 2021) and the underlying
+methodological standards relevant to your study:</p>
+<p><b>Logging legend &amp; field conventions</b></p>
+<ul>
+  <li>Sedimentology Division, Department of Earth Sciences, Utrecht University:
+    <i>Legend for Logging and Description of Sedimentary Sequences</i> (&ldquo;Sedimentology
+    Utrecht&rdquo; logging manual, Columns I&ndash;XI: outcrop data, relief, siliciclastic,
+    carbonate, chemical, organic, volcanic and mixed lithotypes, contacts and bed surfaces,
+    internal bedding structures, palaeocurrents, diagenetic structures, bioturbation and
+    fossils).</li>
+  <li>Nichols, G. (2009). <i>Sedimentology and Stratigraphy</i> (2nd ed.). Wiley-Blackwell,
+    Chichester, 419 pp.</li>
+  <li>Tucker, M. E. (2011). <i>Sedimentary Rocks in the Field: A Practical Guide</i> (4th ed.).
+    Wiley-Blackwell, Chichester, 276 pp.</li>
+</ul>
+<p><b>Grain-size, carbonate texture, turbidite &amp; trace-fossil classifications</b></p>
+<ul>
+  <li>Udden, J. A. (1914). Mechanical composition of clastic sediments. <i>Bulletin of the
+    Geological Society of America</i> 25(1), 655&ndash;744.</li>
+  <li>Wentworth, C. K. (1922). A scale of grade and class terms for clastic sediments.
+    <i>The Journal of Geology</i> 30(5), 377&ndash;392.</li>
+  <li>Krumbein, W. C. (1934). Size frequency distributions of sediments. <i>Journal of Sedimentary
+    Petrology</i> 4(2), 65&ndash;77 (&phi; = &minus;log<sub>2</sub> <i>d</i> grain-size scale).</li>
+  <li>Dunham, R. J. (1962). Classification of carbonate rocks according to depositional texture.
+    In Ham, W. E. (ed.), <i>Classification of Carbonate Rocks</i>, AAPG Memoir 1, 108&ndash;121.</li>
+  <li>Embry, A. F. &amp; Klovan, J. E. (1971). A Late Devonian reef tract on northeastern Banks
+    Island, N.W.T. <i>Bulletin of Canadian Petroleum Geology</i> 19(4), 730&ndash;781 (floatstone,
+    rudstone, bafflestone, bindstone, framestone).</li>
+  <li>Bouma, A. H. (1962). <i>Sedimentology of Some Flysch Deposits: A Graphic Approach to Facies
+    Interpretation</i>. Elsevier, Amsterdam, 168 pp. (T<sub>a</sub>&ndash;T<sub>e</sub> turbidite
+    divisions).</li>
+  <li>Martinsson, A. (1965). Aspects of a Middle Cambrian thanatotope on &Ouml;land.
+    <i>Geologiska F&ouml;reningen i Stockholm F&ouml;rhandlingar (GFF)</i> 87(2), 182&ndash;227;
+    and Martinsson, A. (1970). Toponomy of trace fossils. In Crimes, T. P. &amp; Harper, J. C.
+    (eds.), <i>Trace Fossils</i>, Geological Journal Special Issue 3, 323&ndash;330 (epichnia,
+    endichnia, hypichnia, exichnia).</li>
+</ul>
+<p><b>Rock colour, stratigraphy, structural projections &amp; directional statistics</b></p>
+<ul>
+  <li>Goddard, E. N., Trask, P. D., De Ford, R. K., Rove, O. N., Singewald, J. T. Jr. &amp;
+    Overbeck, R. M. (1948; rev. 1991). <i>Rock-Color Chart</i>. Geological Society of America,
+    Boulder, CO (Munsell designations matched in CIE 1976 <i>L*a*b*</i> colour space).</li>
+  <li>Salvador, A. (ed.) (1994). <i>International Stratigraphic Guide: A Guide to Stratigraphic
+    Classification, Terminology, and Procedure</i> (2nd ed.). IUGS &amp; Geological Society of
+    America, 214 pp.</li>
+  <li>Schmidt, W. (1925). Gef&uuml;gestatistik. <i>Tschermaks Mineralogische und Petrographische
+    Mitteilungen</i> 38, 392&ndash;423 (equal-area lower-hemisphere stereonet).</li>
+  <li>Fisher, N. I. (1993). <i>Statistical Analysis of Circular Data</i>. Cambridge University
+    Press; and Mardia, K. V. &amp; Jupp, P. E. (2000). <i>Directional Statistics</i>. Wiley
+    (palaeocurrent rose vector mean and spherical pole/lineation resultant consistency <i>R</i>).</li>
+  <li>Compton, R. R. (1985). <i>Geology in the Field</i>. Wiley; and Ragan, D. M. (2009).
+    <i>Structural Geology: An Introduction to Geometrical Techniques</i> (4th ed.). Cambridge
+    University Press (true stratigraphic thickness along inclined traverses).</li>
+</ul>
+<p><b>Drawing engine &amp; cyclostratigraphic R packages</b></p>
+<ul>
+  <li>Arts, M. (in development). <i>Strativis: Create, Edit and Publish Sedimentary Logs</i>, and
+    <i>lithoglyph: Lithology Patterns, Colours, Symbols and Bed Shapes for Sedimentary Logs</i>
+    (R packages in development, not yet on CRAN; open-source app &amp; engine:
+    https://github.com/stratigraphy/strativis-android), Universit&eacute; de Li&egrave;ge.</li>
+  <li>Wouters, S., Da Silva, A.-C., Boulvain, F. &amp; Devleeschouwer, X. (2021). StratigrapheR:
+    Concepts for Litholog Generation in R. <i>The R Journal</i> 13(2), 153&ndash;178
+    (doi:10.32614/RJ-2021-039).</li>
+  <li>Arts, M., Corradini, C., Pondrelli, M., Pas, D. &amp; Da Silva, A.-C. (2024). Age and
+    orbital forcing in the upper Silurian Cellon section (Carnic Alps, Austria) uncovered using
+    the WaverideR R package. <i>Frontiers in Earth Science</i> 12, 1357751
+    (doi:10.3389/feart.2024.1357751); Arts, M. C. M. (2023). <i>WaverideR: Extracting Signals
+    from Wavelet Spectra</i>. CRAN.</li>
+  <li>Meyers, S. R. (2014). <i>Astrochron: An R Package for Astrochronology</i>. CRAN
+    (https://CRAN.R-project.org/package=astrochron).</li>
+  <li>Wouters, S., Crucifix, M., Sinnesael, M., Da Silva, A.-C., Zeeden, C., Zivanovic, M.,
+    Boulvain, F. &amp; Devleeschouwer, X. (2022). A decomposition approach to cyclostratigraphic
+    signal processing (<i>DecomposeR</i>). <i>Earth-Science Reviews</i> 225, 103894
+    (doi:10.1016/j.earscirev.2021.103894).</li>
+</ul>` }
 ];
 
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-/** Opens the manual, scrolled to chapter `id` (the whole manual stays readable). */
-export function openHelp(id = 'start') {
+/** Opens the manual, scrolled to chapter `id` (searchable, with a Quick tour shortcut). */
+export function openHelp(id = 'start', onTour = null) {
   const old = document.querySelector('.sheet.manual');
   if (old) { old.remove(); }
   const ov = document.createElement('div');
   ov.className = 'sheet picker manual';
   ov.setAttribute('data-no-i18n', '');
   // chapters in the language of the app, English where a translation is missing
+  const isIOS = !!(window.__strativisIOS || /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  const fixHtml = (s) => (isIOS ? s.replace(/\bAndroid\b/g, 'iOS') : s);
   const chapters = HELP.map((h) => helpChapter(h.id) || h);
-  const toc = chapters.map((h) => `<button class="chip tap" data-goto="${h.id}">${esc(h.title)}</button>`).join('');
-  const body = chapters.map((h) => `<section id="help-${h.id}" class="help-ch"><h3>${esc(h.title)}</h3>${h.html}</section>`).join('');
+  const tourChip = `<button class="chip tap tour-btn" data-tour>${esc(T('Quick tour'))}</button>`;
+  const toc = tourChip + chapters.map((h) => `<button class="chip tap" data-goto="${h.id}">${esc(h.title)}</button>`).join('');
+  const body = chapters.map((h) => `<section id="help-${h.id}" data-hid="${h.id}" class="help-ch"><h3>${esc(h.title)}</h3>${fixHtml(h.html)}</section>`).join('') +
+    `<p class="help-empty hidden">${esc(T('No matching topics found.'))}</p>`;
   ov.innerHTML = `<div class="sheet-body manual-body">
     <div class="row-head"><h2>${esc(T('Manual'))}</h2><span class="spacer"></span>
       <button class="small" data-close>${esc(T('Close'))}</button></div>
+    <div class="help-bar"><input type="search" class="help-search" placeholder="${esc(T('Search manual & FAQ…'))}" aria-label="${esc(T('Search manual & FAQ…'))}"></div>
     <div class="help-toc">${toc}</div>
     <div class="help-text">${body}</div></div>`;
   const text = ov.querySelector('.help-text');
+  const search = ov.querySelector('.help-search');
+  const secs = Array.from(ov.querySelectorAll('.help-ch'));
+  const chips = new Map(Array.from(ov.querySelectorAll('[data-goto]')).map((c) => [c.dataset.goto, c]));
+  const empty = ov.querySelector('.help-empty');
+  const index = secs.map((s) => ({ el: s, id: s.dataset.hid, hay: fold(s.textContent) }));
+  search.addEventListener('input', () => {
+    const q = fold(search.value).trim();
+    const terms = q ? q.split(/\s+/) : [];
+    let shown = 0;
+    for (const it of index) {
+      const hit = terms.every((w) => it.hay.includes(w));
+      it.el.classList.toggle('hidden', !hit);
+      const ch = chips.get(it.id);
+      if (ch && ch.closest('.help-toc')) { ch.classList.toggle('hidden', !hit); }
+      if (hit) { shown++; }
+    }
+    empty.classList.toggle('hidden', shown > 0);
+    text.scrollTop = 0;
+  });
   const go = (k) => {
+    if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); }
     const el = ov.querySelector('#help-' + k);
     if (el) { text.scrollTop = el.offsetTop - text.offsetTop; }
   };
   ov.addEventListener('click', (e) => {
+    if (e.target.closest('[data-tour]')) {
+      e.preventDefault();
+      ov.remove();
+      const fn = onTour || (window.Strativis && window.Strativis.openTour);
+      if (fn) { fn(); }
+      return;
+    }
     const g = e.target.closest('[data-goto]');
     if (g) { e.preventDefault(); go(g.dataset.goto); return; }
     if (e.target === ov || e.target.closest('[data-close]')) { ov.remove(); }
   });
+  ov._close = () => ov.remove();
   document.body.appendChild(ov);
   requestAnimationFrame(() => go(id));
 }

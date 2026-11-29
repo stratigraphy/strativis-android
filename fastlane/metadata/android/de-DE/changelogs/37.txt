@@ -1,0 +1,5 @@
+- Interaktive 5-Schritte-Kurztour beim ersten Start (jederzeit im Menü aufrufbar).
+- Durchsuchbares Offline-Handbuch mit neuem FAQ-Kapitel.
+- Vollständige ZIP-Backup-Wiederherstellung inklusive Aufschlussfotos.
+- Deutlich flüssigere Schichtbearbeitung und Vorschau-Miniaturen.
+- Direkte Bewertungs- und Feedback-Funktion.

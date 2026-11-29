@@ -1,0 +1,2 @@
+- Ulepszono blokadę orientacji kompasu-klinometru, przybliżoną lokalizację GPS, układ wielokolumnowy oraz ikonę adaptacyjną.
+- Rozszerzony eksport do R (proxy.csv, curves_wide.csv oraz integracja ze StratigrapheR, WaverideR, astrochron i DecomposeR).

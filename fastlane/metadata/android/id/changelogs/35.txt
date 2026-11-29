@@ -1,0 +1,2 @@
+- PDF dan pratinjaunya kini digambar dalam bahasa aplikasi: judul kolom, legenda, skala dan nomor halaman.
+- Teks dalam aksara apa pun (Polandia, Turki, Sirilik, Jepang, Arab, Urdu, Hindi) kini tercetak dengan benar di PDF.

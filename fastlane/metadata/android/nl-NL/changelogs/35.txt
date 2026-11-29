@@ -1,0 +1,2 @@
+- De PDF en de voorbeeldweergave worden nu getekend in de taal van de app: kolomkoppen, legenda, schaal en paginanummers.
+- Teksten in elk schrift (Pools, Turks, cyrillisch, Japans, Arabisch, Urdu, Hindi) komen nu correct in de PDF.

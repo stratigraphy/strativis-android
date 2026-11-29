@@ -1,0 +1,2 @@
+- تحسين استقرار البوصلة والميلان ودعم الموقع التقريبي (GPS) وتعدد الأعمدة والأيقونة التكيفية.
+- تحسين التصدير إلى R (proxy.csv وcurves_wide.csv وتكامل StratigrapheR وWaverideR وastrochron وDecomposeR).

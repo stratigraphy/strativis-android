@@ -34,6 +34,6 @@ Funciona com R
 - Salve e abra projetos (.strata.json) e exporte camadas em CSV.
 
 Privado e gratuito
-- Sem conta, sem anúncios, sem rastreamento. Seus dados ficam no seu celular. O GPS só é usado quando você toca em "Obter posição GPS". Se o Strativis ajuda no seu trabalho, você pode apoiá-lo com uma doação (página Sobre).
+- Sem conta, sem anúncios, sem rastreamento. Seus dados ficam no seu celular. O GPS só é usado quando você toca em "Obter posição GPS".
 
 O Strativis é desenvolvido pelo Dr. Michiel Arts (Petrologia Sedimentar, Departamento de Geologia, Université de Liège). O motor de desenho são os pacotes R lithoglyph e Strativis, baseados no StratigrapheR (Wouters et al. 2021, The R Journal), portados para JavaScript para que o aplicativo funcione offline sem R. Símbolos, padrões e cores seguem convenções compiladas, por exemplo, na legenda de perfis Sedimentology Utrecht e em Nichols (2009), Sedimentology and Stratigraphy.

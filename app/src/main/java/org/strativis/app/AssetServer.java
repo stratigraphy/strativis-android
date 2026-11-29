@@ -7,10 +7,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,6 +39,13 @@ public final class AssetServer {
         this.prefix = prefix;
     }
 
+    private static ServerSocket bindLoopback(int port) throws IOException {
+        ServerSocket s = new ServerSocket();
+        s.setReuseAddress(true);
+        s.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 50);
+        return s;
+    }
+
     /**
      * Starts the server on the preferred port (a fixed port keeps the same
      * web origin between launches, so the app's saved data is kept), or on
@@ -44,9 +53,18 @@ public final class AssetServer {
      */
     public int start(int preferredPort) throws IOException {
         try {
-            server = new ServerSocket(preferredPort, 50, InetAddress.getByName("127.0.0.1"));
-        } catch (IOException e) {
-            server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            server = bindLoopback(preferredPort);
+        } catch (IOException first) {
+            try {
+                Thread.sleep(60);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            try {
+                server = bindLoopback(preferredPort);
+            } catch (IOException second) {
+                server = bindLoopback(0);
+            }
         }
         Thread t = new Thread(new Runnable() {
             @Override
@@ -73,17 +91,23 @@ public final class AssetServer {
         return server.getLocalPort();
     }
 
+    public int getPort() {
+        return server != null && !server.isClosed() ? server.getLocalPort() : -1;
+    }
+
     public void stop() {
-        try {
-            server.close();
-        } catch (IOException ignored) {
-            // already closed
+        if (server != null) {
+            try {
+                server.close();
+            } catch (IOException ignored) {
+                // already closed
+            }
         }
         pool.shutdownNow();
     }
 
     static String mime(String path) {
-        String p = path.toLowerCase();
+        String p = path.toLowerCase(Locale.ROOT);
         if (p.endsWith(".html")) return "text/html; charset=utf-8";
         if (p.endsWith(".js") || p.endsWith(".mjs")) return "text/javascript; charset=utf-8";
         if (p.endsWith(".css")) return "text/css; charset=utf-8";
@@ -91,6 +115,7 @@ public final class AssetServer {
         if (p.endsWith(".wasm")) return "application/wasm";
         if (p.endsWith(".r") || p.endsWith(".txt")) return "text/plain; charset=utf-8";
         if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
         if (p.endsWith(".svg")) return "image/svg+xml";
         if (p.endsWith(".ico")) return "image/x-icon";
         return "application/octet-stream";

@@ -1,0 +1,2 @@
+- Il PDF e la sua anteprima sono ora disegnati nella lingua dell'app: intestazioni delle colonne, legenda, scala e numeri di pagina.
+- I testi in qualsiasi scrittura (polacco, turco, cirillico, giapponese, arabo, urdu, hindi) ora vengono stampati correttamente nel PDF.

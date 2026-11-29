@@ -1,0 +1,2 @@
+- PDF ve önizlemesi artık uygulamanın dilinde çiziliyor: sütun başlıkları, açıklama, ölçek ve sayfa numaraları.
+- Her yazı sistemindeki metinler (Lehçe, Türkçe, Kiril, Japonca, Arapça, Urduca, Hintçe) artık PDF'de doğru görünüyor.

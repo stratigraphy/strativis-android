@@ -1,0 +1,2 @@
+- قطب نما کلینومیٹر اسکرین لاک، تقریبی GPS مقام، ملٹی کالم لے آؤٹ اور ایڈاپٹو آئیکن میں بہتری۔
+- بہتر R ایکسپورٹ (proxy.csv، curves_wide.csv اور StratigrapheR، WaverideR، astrochron و DecomposeR سپورٹ)۔

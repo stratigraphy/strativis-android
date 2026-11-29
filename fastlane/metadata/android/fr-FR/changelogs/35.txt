@@ -1,0 +1,2 @@
+- Le PDF et son aperçu sont maintenant dessinés dans la langue de l'application : en-têtes de colonnes, légende, échelle et numéros de page.
+- Les textes dans toutes les écritures (polonais, turc, cyrillique, japonais, arabe, ourdou, hindi) s'impriment désormais correctement dans le PDF.

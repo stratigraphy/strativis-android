@@ -1,0 +1,2 @@
+- O PDF e sua visualização agora são desenhados no idioma do aplicativo: cabeçalhos das colunas, legenda, escala e números de página.
+- Textos em qualquer escrita (polonês, turco, cirílico, japonês, árabe, urdu, híndi) agora saem corretamente no PDF.

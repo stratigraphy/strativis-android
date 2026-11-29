@@ -8,9 +8,10 @@
 //   help:  the chapters of the manual ({id, title, html}).
 // Text written into the page by the app is translated as it appears (a
 // MutationObserver), so most of the code just writes English. Text with
-// variable parts goes through t(). The PDF, the exports and the project
-// files stay in English (the language of the R packages and of most
-// publications).
+// variable parts goes through t(). The PDF and its preview are drawn in the
+// language too (pdfTranslator, with the table pdf of the language file);
+// the exports and the project files stay in English (the language of the R
+// packages).
 
 export const LANGS = [
   ['en', 'English'], ['fr', 'Français'], ['nl', 'Nederlands'], ['de', 'Deutsch'],
@@ -25,6 +26,7 @@ let lang = 'en';
 let ui = new Map();
 let terms = new Map();
 let help = null;
+let pdf = new Map();
 // development: records the texts met on the page (strativis.i18n.collect = 1)
 let seen = null;
 try { if (localStorage.getItem('strativis.i18n.collect') === '1') { seen = new Set(); window.__i18nSeen = seen; } } catch (e) { seen = null; }
@@ -45,6 +47,7 @@ export async function loadLang(l) {
   ui = new Map();
   terms = new Map();
   help = null;
+  pdf = new Map();
   if (!l || l === 'en') { return; }
   try {
     const m = await import(`./lang/${l}.js`);
@@ -52,6 +55,7 @@ export async function loadLang(l) {
     ui = new Map(Object.entries(d.ui || {}));
     terms = new Map(Object.entries(d.terms || {}));
     help = Array.isArray(d.help) ? d.help : null;
+    pdf = new Map(Object.entries(d.pdf || {}));
     lang = l;
     document.documentElement.lang = l;
     document.documentElement.dir = RTL.has(l) ? 'rtl' : 'ltr';
@@ -179,4 +183,60 @@ export function translatePage() {
   // confirm() texts
   const c0 = window.confirm.bind(window);
   window.confirm = (msg) => c0(ui.get(String(msg)) || String(msg));
+}
+
+// Texts of the PDF ####
+// interface texts that the PDF also prints (column headers, unit ranks,
+// legend groups, relief shapes, kinds of measurement, colour schemes)
+const PDF_UI = ['Relief', 'Samples', 'Description', 'Bed', 'System', 'Series', 'Stage', 'Substage',
+  'Supergroup', 'Group', 'Subgroup', 'Formation', 'Member', 'Biozone', 'Subzone', 'Polarity', 'Environment',
+  'Facies association', 'Facies', 'Systems tract', 'Sequence', 'Cycle', 'Trend', 'Lithology', 'bank', 'niche',
+  'ramp', 'rounded', 'scarp', 'smooth', 'Bedding', 'Cross-bedding (foresets)', 'Fault plane', 'Joint',
+  'Cleavage', 'Vein', 'Other plane', 'Lineation', 'Fold axis', 'conventional', 'pastel', 'grey'];
+
+/**
+ * The translator of the texts the PDF prints (null in English): exact texts,
+ * texts with variable parts ({name} in the key) and the names of the
+ * lithologies and symbols. labels: Map from the English label the drawing
+ * engine prints to the internal name (for term()).
+ */
+export function pdfTranslator(labels) {
+  if (lang === 'en') { return null; }
+  const exact = new Map();
+  for (const k of PDF_UI) {
+    const v = ui.get(k);
+    if (v) { exact.set(k, v); }
+  }
+  const pats = [];
+  for (const [k, v] of pdf) {
+    if (!v) { continue; }
+    if (/\{\w+\}/.test(k)) {
+      const vars = [...k.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+      const re = new RegExp('^' + k.split(/\{\w+\}/).map((x) => x.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('(.+?)') + '$');
+      pats.push([re, vars, v]);
+    } else {
+      exact.set(k, v);
+    }
+  }
+  const lowerFirst = (x) => (lang === 'de' ? x : x.charAt(0).toLocaleLowerCase(lang) + x.slice(1));
+  const tr = (s) => {
+    if (exact.has(s)) { return exact.get(s); }
+    if (labels && labels.has(s)) {
+      const v = term(labels.get(s));
+      if (v) { return v; }
+    }
+    for (const [re, vars, v] of pats) {
+      const m = re.exec(s);
+      if (m) {
+        const val = {};
+        vars.forEach((n, k) => { const x = tr(m[k + 1]); val[n] = x === undefined ? m[k + 1] : x; });
+        return fill(v, val);
+      }
+    }
+    // a lower-case label of a capitalised text (legend: "fault plane")
+    const cap = s.charAt(0).toUpperCase() + s.slice(1);
+    if (cap !== s && exact.has(cap)) { return lowerFirst(exact.get(cap)); }
+    return undefined;
+  };
+  return tr;
 }

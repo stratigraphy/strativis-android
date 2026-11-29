@@ -22,9 +22,11 @@ for (f in files) {
   dir.create(dirname(file.path(out, f)), recursive = TRUE, showWarnings = FALSE)
   file.copy(file.path(src, f), file.path(out, f), overwrite = TRUE)
 }
-extra <- c("manifest.webmanifest", "web.js", "apple-touch-icon.png", "icon-192.png", "icon-512.png")
+extra <- c("manifest.webmanifest", "web.js", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "privacy_policy.html")
 for (f in extra) {
-  file.copy(file.path(web, f), file.path(out, f), overwrite = TRUE)
+  if (file.exists(file.path(web, f))) {
+    file.copy(file.path(web, f), file.path(out, f), overwrite = TRUE)
+  }
 }
 invisible(file.create(file.path(out, ".nojekyll")))
 

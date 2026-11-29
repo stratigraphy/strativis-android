@@ -1,0 +1,2 @@
+- Melhorias na bússola-clinómetro, localização GPS aproximada, esquema de várias colunas e ícone adaptativo.
+- Exportação para R melhorada (proxy.csv, curves_wide.csv e integração com StratigrapheR, WaverideR, astrochron e DecomposeR).

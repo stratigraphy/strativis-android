@@ -34,6 +34,6 @@ Werkt met R
 - Sla projecten op en open ze (.strata.json) en exporteer lagen als CSV.
 
 Privé en gratis
-- Geen account, geen advertenties, geen tracking. Je gegevens blijven op je telefoon. GPS wordt alleen gebruikt als je op "GPS-positie ophalen" tikt. Helpt Strativis je bij je werk, dan kun je de app steunen met een donatie (pagina Over).
+- Geen account, geen advertenties, geen tracking. Je gegevens blijven op je telefoon. GPS wordt alleen gebruikt als je op "GPS-positie ophalen" tikt.
 
 Strativis wordt ontwikkeld door dr. Michiel Arts (Sedimentary Petrology, Department of Geology, Université de Liège). De tekenmotor bestaat uit de R-pakketten lithoglyph en Strativis, gebouwd op StratigrapheR (Wouters et al. 2021, The R Journal), en is overgezet naar JavaScript zodat de app offline werkt zonder R. Symbolen, patronen en kleuren volgen conventies die onder meer zijn samengebracht in de logginglegenda van Sedimentology Utrecht en in Nichols (2009), Sedimentology and Stratigraphy.

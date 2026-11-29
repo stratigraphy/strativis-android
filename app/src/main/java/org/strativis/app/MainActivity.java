@@ -1,35 +1,43 @@
 package org.strativis.app;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
-import android.provider.MediaStore;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.AssetManager;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.Surface;
 import android.view.View;
-import android.view.WindowInsets;
-import android.widget.FrameLayout;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.OutputStream;
 
@@ -47,10 +55,13 @@ public class MainActivity extends Activity {
     private static final int PORT = 47833;
     private static final int BRAND = Color.parseColor("#1f3a4d");
 
+    // Process-wide server singleton so Activity recreation never races on port 47833
+    private static final Object SERVER_LOCK = new Object();
+    private static AssetServer sharedServer;
+
     private WebView web;
-    private AssetServer server;
-    private byte[] pendingBytes;
-    private String pendingName;
+    private volatile byte[] pendingBytes;
+    private volatile String pendingName;
     private ValueCallback<Uri[]> fileCallback;
     private boolean cameraOffered;
     private String gpsOrigin;
@@ -59,10 +70,41 @@ public class MainActivity extends Activity {
     private SensorEventListener orientationListener;
     private long lastSensorMs;
 
+    private static int ensureAssetServer(Context context) throws IOException {
+        synchronized (SERVER_LOCK) {
+            if (sharedServer != null && sharedServer.getPort() > 0) {
+                return sharedServer.getPort();
+            }
+            final AssetManager assets = context.getApplicationContext().getAssets();
+            AssetServer srv = new AssetServer(new AssetServer.Source() {
+                @Override
+                public java.io.InputStream open(String path) throws IOException {
+                    return assets.open(path);
+                }
+            }, "www/");
+            int port = srv.start(PORT);
+            sharedServer = srv;
+            return port;
+        }
+    }
+
+    private int currentDisplayRotation() {
+        try {
+            if (Build.VERSION.SDK_INT >= 30 && getDisplay() != null) {
+                return getDisplay().getRotation();
+            }
+            return getWindowManager().getDefaultDisplay().getRotation();
+        } catch (Exception ignored) {
+            return Surface.ROTATION_0;
+        }
+    }
+
     /**
      * Compass-clinometer: the rotation vector sensor gives the device axes in
      * east-north-up coordinates (columns of the rotation matrix), passed to
      * window.__strativisAxes(x, y, z, absolute) about 30 times a second.
+     * Screen orientation is locked to portrait while measuring so steep dips
+     * do not flip the UI, and axes are remapped for landscape-native tablets.
      */
     private boolean startOrientation() {
         if (sensors == null) {
@@ -71,7 +113,7 @@ public class MainActivity extends Activity {
         if (sensors == null) {
             return false;
         }
-        stopOrientation();
+        stopOrientation(false);
         Sensor s = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         final boolean absolute = s != null;
         if (s == null) {
@@ -80,6 +122,12 @@ public class MainActivity extends Activity {
         if (s == null) {
             return false;
         }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            }
+        });
         orientationListener = new SensorEventListener() {
             @Override
             public void onSensorChanged(SensorEvent e) {
@@ -88,8 +136,26 @@ public class MainActivity extends Activity {
                     return;
                 }
                 lastSensorMs = now;
-                float[] r = new float[9];
-                SensorManager.getRotationMatrixFromVector(r, e.values);
+                float[] r0 = new float[9];
+                SensorManager.getRotationMatrixFromVector(r0, e.values);
+                float[] r = r0;
+                int rot = currentDisplayRotation();
+                if (rot != Surface.ROTATION_0) {
+                    r = new float[9];
+                    int ax = SensorManager.AXIS_X;
+                    int ay = SensorManager.AXIS_Y;
+                    if (rot == Surface.ROTATION_90) {
+                        ax = SensorManager.AXIS_Y;
+                        ay = SensorManager.AXIS_MINUS_X;
+                    } else if (rot == Surface.ROTATION_180) {
+                        ax = SensorManager.AXIS_MINUS_X;
+                        ay = SensorManager.AXIS_MINUS_Y;
+                    } else if (rot == Surface.ROTATION_270) {
+                        ax = SensorManager.AXIS_MINUS_Y;
+                        ay = SensorManager.AXIS_X;
+                    }
+                    SensorManager.remapCoordinateSystem(r0, ax, ay, r);
+                }
                 final String js = "window.__strativisAxes&&window.__strativisAxes([" + r[0] + "," + r[3] + "," + r[6]
                     + "],[" + r[1] + "," + r[4] + "," + r[7] + "],[" + r[2] + "," + r[5] + "," + r[8] + "]," + absolute + ")";
                 runOnUiThread(new Runnable() {
@@ -111,11 +177,35 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private void stopOrientation() {
+    private void stopOrientation(boolean unlockOrientation) {
         if (sensors != null && orientationListener != null) {
             sensors.unregisterListener(orientationListener);
         }
         orientationListener = null;
+        if (unlockOrientation) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                }
+            });
+        }
+    }
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void notifySaved(final String msg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (web != null) {
+                    web.evaluateJavascript("window.onAndroidSaved && window.onAndroidSaved(" + quote(msg) + ")", null);
+                }
+            }
+        });
     }
 
     /** Functions called from JavaScript (window.AndroidBridge). */
@@ -127,20 +217,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void stopOrientation() {
-            MainActivity.this.stopOrientation();
-        }
-
-        @JavascriptInterface
-        public boolean donationsEnabled() {
-            return BuildConfig.DONATIONS;
+            MainActivity.this.stopOrientation(true);
         }
 
         @JavascriptInterface
         public void saveFile(String name, String mime, String base64) {
-            pendingBytes = Base64.decode(base64, Base64.DEFAULT);
-            pendingName = name;
-            final String fName = name;
-            final String fMime = mime;
+            final byte[] decoded;
+            try {
+                decoded = Base64.decode(base64 != null ? base64 : "", Base64.DEFAULT);
+            } catch (IllegalArgumentException | OutOfMemoryError e) {
+                notifySaved("Could not save: " + e.getMessage());
+                return;
+            }
+            final String fName = (name != null && !name.isEmpty()) ? name : "strativis";
+            final String fMime = (mime != null && !mime.isEmpty()) ? mime : "application/octet-stream";
+            pendingBytes = decoded;
+            pendingName = fName;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -148,12 +240,18 @@ public class MainActivity extends Activity {
                     i.addCategory(Intent.CATEGORY_OPENABLE);
                     i.setType(fMime);
                     i.putExtra(Intent.EXTRA_TITLE, fName);
-                    startActivityForResult(i, REQ_SAVE);
+                    try {
+                        startActivityForResult(i, REQ_SAVE);
+                    } catch (Exception e) {
+                        pendingBytes = null;
+                        notifySaved("Could not save: " + e.getMessage());
+                    }
                 }
             });
         }
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -161,15 +259,9 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < 35) {
             w.setStatusBarColor(BRAND);
         }
-        server = new AssetServer(new AssetServer.Source() {
-            @Override
-            public java.io.InputStream open(String path) throws IOException {
-                return getAssets().open(path);
-            }
-        }, "www/");
         int port;
         try {
-            port = server.start(PORT);
+            port = ensureAssetServer(this);
         } catch (IOException e) {
             Toast.makeText(this, "Strativis could not start: " + e.getMessage(), Toast.LENGTH_LONG).show();
             finish();
@@ -192,16 +284,14 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request != null ? request.getUrl() : null;
+                return openExternalUrl(uri != null ? uri.toString() : null);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url.startsWith("http://127.0.0.1:")) {
-                    return false;
-                }
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception ignored) {
-                    // no app for this link
-                }
-                return true;
+                return openExternalUrl(url);
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -226,6 +316,7 @@ public class MainActivity extends Activity {
                 Intent chooser = Intent.createChooser(i, image ? "Outcrop photo" : "Open project");
                 cameraOffered = false;
                 if (image) {
+                    PhotoProvider.clearPhoto(MainActivity.this);
                     // camera first: the photo is written to PhotoProvider
                     Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
                     Uri out = PhotoProvider.photoUri();
@@ -246,7 +337,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                if (hasLocationPermission()) {
                     callback.invoke(origin, true, false);
                 } else {
                     gpsOrigin = origin;
@@ -274,10 +365,28 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         if (code == REQ_GPS && gpsCallback != null) {
-            boolean ok = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+            boolean ok = false;
+            for (int r : results) {
+                if (r == PackageManager.PERMISSION_GRANTED) {
+                    ok = true;
+                    break;
+                }
+            }
             gpsCallback.invoke(gpsOrigin, ok, false);
             gpsCallback = null;
         }
+    }
+
+    private OutputStream openTruncatedOutputStream(Uri uri) throws FileNotFoundException {
+        try {
+            OutputStream out = getContentResolver().openOutputStream(uri, "wt");
+            if (out != null) {
+                return out;
+            }
+        } catch (Exception ignored) {
+            // Some SAF providers only accept default mode "w"
+        }
+        return getContentResolver().openOutputStream(uri);
     }
 
     @Override
@@ -296,7 +405,7 @@ public class MainActivity extends Activity {
                     }
                 } else if (result == RESULT_OK && data != null && data.getData() != null) {
                     uris = new Uri[] {data.getData()};
-                } else if (result == RESULT_OK && cameraOffered) {
+                } else if (result == RESULT_OK && cameraOffered && PhotoProvider.hasPhoto(this)) {
                     uris = new Uri[] {PhotoProvider.photoUri()};
                 }
                 fileCallback.onReceiveValue(uris);
@@ -304,19 +413,24 @@ public class MainActivity extends Activity {
             }
         } else if (code == REQ_SAVE) {
             String msg;
-            if (result == RESULT_OK && data != null && data.getData() != null && pendingBytes != null) {
-                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
-                    out.write(pendingBytes);
-                    msg = "Saved " + pendingName;
+            byte[] bytes = pendingBytes;
+            String name = pendingName;
+            pendingBytes = null;
+            if (result == RESULT_OK && data != null && data.getData() != null && bytes != null) {
+                try (OutputStream out = openTruncatedOutputStream(data.getData())) {
+                    if (out == null) {
+                        msg = "Could not save: could not open destination";
+                    } else {
+                        out.write(bytes);
+                        msg = "Saved " + name;
+                    }
                 } catch (IOException e) {
                     msg = "Could not save: " + e.getMessage();
                 }
             } else {
                 msg = "Not saved";
             }
-            pendingBytes = null;
-            final String js = "window.onAndroidSaved && window.onAndroidSaved(" + quote(msg) + ")";
-            web.evaluateJavascript(js, null);
+            notifySaved(msg);
         }
     }
 
@@ -344,10 +458,42 @@ public class MainActivity extends Activity {
         return root;
     }
 
-    private static String quote(String s) {
-        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    private boolean openExternalUrl(String url) {
+        if (url == null || url.startsWith("http://127.0.0.1:")) {
+            return false;
+        }
+        Uri uri = Uri.parse(url);
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (ActivityNotFoundException e) {
+            if ("market".equalsIgnoreCase(uri.getScheme())) {
+                try {
+                    String q = uri.getEncodedQuery();
+                    Uri webUri = Uri.parse("https://play.google.com/store/apps/details" + (q != null ? "?" + q : ""));
+                    startActivity(new Intent(Intent.ACTION_VIEW, webUri));
+                } catch (Exception ignored) {
+                }
+            } else if ("mailto".equalsIgnoreCase(uri.getScheme())) {
+                Toast.makeText(this, "Feedback: strativisuals@gmail.com", Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception ignored) {
+        }
+        return true;
     }
 
+    private static String quote(String s) {
+        if (s == null) {
+            return "\"\"";
+        }
+        return "\"" + s.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029") + "\"";
+    }
+
+    @SuppressLint("GestureBackNavigation") // API 33+ uses OnBackInvokedCallback registered in onCreate
     @Override
     public void onBackPressed() {
         handleBack();
@@ -371,17 +517,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        stopOrientation();
+        stopOrientation(false);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        if (server != null) {
-            server.stop();
-        }
+        stopOrientation(true);
         if (web != null) {
             web.destroy();
+            web = null;
         }
         super.onDestroy();
     }

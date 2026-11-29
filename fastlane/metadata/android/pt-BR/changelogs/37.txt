@@ -1,0 +1,5 @@
+- Guia rápido interativo de 5 passos no primeiro uso.
+- Manual offline pesquisável com novo capítulo de FAQ.
+- Restauração completa de backups .zip incluindo seções e fotos de afloramento.
+- Edição de camadas e miniaturas muito mais rápida e fluida.
+- Opções diretas para avaliar e enviar comentários.

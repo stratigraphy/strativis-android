@@ -1,0 +1,5 @@
+- Tur singkat interaktif 5 langkah saat pertama kali dibuka.
+- Panduan offline dengan pencarian instan dan bab FAQ baru.
+- Pemulihan cadangan .zip lengkap beserta foto singkapan.
+- Pengeditan lapisan dan pengguliran gambar mini jauh lebih mulus.
+- Opsi langsung untuk memberi nilai dan mengirim masukan.

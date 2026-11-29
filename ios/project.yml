@@ -1,0 +1,73 @@
+# Strativis for iOS: project description for XcodeGen (https://github.com/yonaskolb/XcodeGen).
+# "xcodegen generate" in this folder writes Strativis.xcodeproj. The web app is
+# not copied: the project takes it from the Android assets (one source for both).
+name: Strativis
+options:
+  bundleIdPrefix: org.strativis
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    # Keep the same version name as the Android app (app/build.gradle.kts).
+    MARKETING_VERSION: "1.8.3"
+    # Raise by 1 for every upload to App Store Connect (the cloud build does this by itself).
+    CURRENT_PROJECT_VERSION: "37"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Strativis:
+    type: application
+    platform: iOS
+    sources:
+      - path: Strativis
+        excludes:
+          - Info.plist
+      - path: ../app/src/main/assets/www
+        type: folder
+        buildPhase: resources
+    info:
+      path: Strativis/Info.plist
+      properties:
+        CFBundleDisplayName: Strativis
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocationWhenInUseUsageDescription: Strativis reads your position only when you tap "Get GPS position", to fill in the latitude, longitude and elevation of the section. The position stays on your device.
+        NSCameraUsageDescription: Strativis uses the camera when you take a photo of a bed or pick a rock colour from an outcrop photo. The photos stay on your device.
+        NSPhotoLibraryUsageDescription: Strativis lets you choose an outcrop or core photo from your photo library to attach to a bed or pick a rock colour. Chosen photos stay on your device.
+        NSMotionUsageDescription: Strativis uses the motion and compass sensors for the compass-clinometer (dip, dip direction, trend and plunge).
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.strativis.app
+        PRODUCT_NAME: Strativis
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  Strativis:
+    build:
+      targets:
+        Strativis: all
+    run:
+      config: Debug
+    archive:
+      config: Release

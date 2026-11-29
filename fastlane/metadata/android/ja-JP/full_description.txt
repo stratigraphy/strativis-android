@@ -34,6 +34,6 @@ R と連携
 - プロジェクト（.strata.json）の保存と読み込み、単層の CSV エクスポート。
 
 プライバシーと無料
-- アカウント不要、広告なし、トラッキングなし。データは端末内にとどまります。GPS は「GPS で位置を取得」をタップしたときだけ使われます。Strativis がお役に立ったら、寄付で支援していただけます（「アプリについて」ページ）。
+- アカウント不要、広告なし、トラッキングなし。データは端末内にとどまります。GPS は「GPS で位置を取得」をタップしたときだけ使われます。
 
 Strativis は Dr Michiel Arts（Université de Liège 地質学科 堆積岩石学研究室）が開発しています。描画エンジンは、StratigrapheR（Wouters et al. 2021, The R Journal）をもとにした R パッケージ lithoglyph と Strativis で、R がなくてもオフラインで動くように JavaScript に移植されています。記号、模様、色は、Sedimentology Utrecht の柱状図凡例や Nichols (2009) Sedimentology and Stratigraphy などにまとめられた慣例に従っています。

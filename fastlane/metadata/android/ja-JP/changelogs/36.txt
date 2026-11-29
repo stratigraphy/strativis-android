@@ -1,0 +1,2 @@
+- コンパス・クリノメーターの画面固定、おおよそのGPS位置情報、複数列レイアウトの安定性、アダプティブアイコンを改善しました。
+- Rエクスポートを強化しました（proxy.csv、curves_wide.csv、StratigrapheR・WaverideR・astrochron・DecomposeR連携）。

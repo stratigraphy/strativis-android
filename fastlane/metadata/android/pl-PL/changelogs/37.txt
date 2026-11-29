@@ -1,0 +1,5 @@
+- Interaktywny 5-etapowy przewodnik przy pierwszym uruchomieniu.
+- Przeszukiwalny podręcznik offline z nowym rozdziałem FAQ.
+- Pełne przywracanie kopii zapasowych .zip wraz ze zdjęciami odsłonięć.
+- Płynniejsza edycja warstw i szybsze rysowanie miniatur.
+- Bezpośrednie opcje oceny aplikacji i wysyłania opinii.

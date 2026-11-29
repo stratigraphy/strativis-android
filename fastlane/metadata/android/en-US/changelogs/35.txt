@@ -1,0 +1,2 @@
+- The PDF and its preview are now drawn in the language of the app: column headers, legend, scale and page numbers.
+- Texts in any script (Polish, Turkish, Cyrillic, Japanese, Arabic, Urdu, Hindi) now print correctly in the PDF.

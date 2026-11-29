@@ -1,0 +1,2 @@
+- Pusula-klinometre ekran kilidi, yaklaşık GPS konumu desteği, çok sütunlu sayfa düzeni ve uyarlanabilir simge iyileştirildi.
+- Gelişmiş R dışa aktarımı (proxy.csv, curves_wide.csv ve StratigrapheR, WaverideR, astrochron, DecomposeR uyumu).

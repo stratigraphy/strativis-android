@@ -1,0 +1,130 @@
+# Strativis for iOS, built on GitHub's Macs (no Mac needed at home).
+#
+# simulator: runs on every change. Builds the app for the iOS Simulator and
+#            keeps it as a ZIP (Strativis-simulator). Upload that ZIP to
+#            appetize.io to run the app in a browser on Windows.
+# sideload:  runs on every change. Builds the app for real devices without a
+#            signature (Strativis-unsigned.ipa). No Apple account is needed.
+#            AltStore Classic, SideStore or Sideloadly sign it on the user's
+#            side with the user's own free Apple ID.
+# release:   only with a paid Apple Developer account. Run by hand
+#            (Actions > iOS > Run workflow, upload = true). Signs
+#            the app and uploads it to App Store Connect, from where it goes to
+#            TestFlight, the App Store and notarization for AltStore PAL.
+#
+# Secrets for release (Settings > Secrets and variables > Actions):
+#   APPLE_TEAM_ID        the Team ID of the Apple Developer account
+#   ASC_KEY_ID           App Store Connect API key: Key ID
+#   ASC_ISSUER_ID        App Store Connect API key: Issuer ID
+#   ASC_KEY_P8           the whole text of the AuthKey_XXXX.p8 file
+# Optional secret for simulator:
+#   APPETIZE_TOKEN       Appetize API token: uploads the build there by itself
+#   APPETIZE_PUBLIC_KEY  public key of the Appetize app to replace (empty: new app)
+name: iOS
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - "app/src/main/assets/www/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Sign and upload to App Store Connect"
+        type: boolean
+        default: false
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          cd ios
+          xcodegen generate
+          xcodebuild -version
+      - name: Build for the simulator
+        run: |
+          cd ios
+          xcodebuild -project Strativis.xcodeproj -scheme Strativis -configuration Debug \
+            -sdk iphonesimulator -derivedDataPath build \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          cd build/Build/Products/Debug-iphonesimulator
+          ditto -c -k --keepParent Strativis.app "$GITHUB_WORKSPACE/Strativis-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Strativis-simulator
+          path: Strativis-simulator.zip
+      - name: Send to Appetize (only with the APPETIZE_TOKEN secret)
+        env:
+          APPETIZE_TOKEN: ${{ secrets.APPETIZE_TOKEN }}
+          APPETIZE_PUBLIC_KEY: ${{ secrets.APPETIZE_PUBLIC_KEY }}
+        run: |
+          if [ -z "$APPETIZE_TOKEN" ]; then echo "no token: skipped"; exit 0; fi
+          URL="https://api.appetize.io/v1/apps"
+          if [ -n "$APPETIZE_PUBLIC_KEY" ]; then URL="$URL/$APPETIZE_PUBLIC_KEY"; fi
+          curl --fail -sS -X POST "$URL" \
+            -H "X-API-KEY: $APPETIZE_TOKEN" \
+            -F "file=@Strativis-simulator.zip" -F "platform=ios"
+
+  sideload:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          cd ios
+          xcodegen generate
+      - name: Build for devices, unsigned
+        run: |
+          cd ios
+          xcodebuild -project Strativis.xcodeproj -scheme Strativis -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Strativis.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/Strativis-unsigned.ipa" Payload
+          ls -l "$GITHUB_WORKSPACE/Strativis-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Strativis-unsigned-ipa
+          path: Strativis-unsigned.ipa
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.upload
+    needs: simulator
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          cd ios
+          xcodegen generate
+      - name: Archive, sign and upload
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          cd ios
+          /usr/libexec/PlistBuddy -c "Set :teamID $APPLE_TEAM_ID" ExportOptions.plist 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" ExportOptions.plist
+          xcodebuild -project Strativis.xcodeproj -scheme Strativis -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/Strativis.xcarchive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive
+          xcodebuild -exportArchive -archivePath build/Strativis.xcarchive \
+            -exportOptionsPlist ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          rm -f "$KEY"

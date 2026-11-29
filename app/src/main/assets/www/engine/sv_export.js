@@ -30,15 +30,21 @@ export function writeCsv(d) {
   return lines.join('\n') + '\n';
 }
 
-/** strata_litholog(project): {l, r, h, i, lithology, colour}. */
+/** strata_litholog(project): {l, r, h, i, lithology, colour[, depth_top, depth_base]}. */
 export function strataLitholog(project) {
   const p = normaliseProject(project);
   const b = p.beds;
   const h = asArr(grainWidth(b.grain, { type: p.options.scale }));
-  return {
+  const out = {
     l: b.base.slice(), r: b.top.slice(), h, i: b.id.slice(), lithology: b.lithology.slice(),
     colour: bedHex(p)
   };
+  if (p.options.core === true && nrow(b) > 0) {
+    const tt = Math.max(...b.top);
+    out.depth_top = b.top.map((v) => p.options.base + tt - v);
+    out.depth_base = b.base.map((v) => p.options.base + tt - v);
+  }
+  return out;
 }
 
 /** .bed_hex(p): colour of each bed: own fill, palette, scheme (white when none). */
@@ -56,19 +62,28 @@ export function bedHex(p) {
   });
 }
 
-/** .phi_of(g, scale): phi of grain-size classes (siliciclastic scale only). */
-export function phiOf(g, scale) {
+/** .phi_of(g, scale): Wentworth phi of grain-size and Dunham classes. */
+export function phiOf(g, scale = 'siliciclastic') {
+  void scale;
   const sc = grainScale({ type: 'siliciclastic' });
+  const phis = sc.phi.map((v) => (Number.isNaN(v) ? -9 : v));
+  const vals = sc.value;
   const out = new Array(g.length).fill(NaN);
-  if (scale !== 'siliciclastic') {
+  if (g.length === 0) {
     return out;
   }
   const v = asArr(grainWidth(g, { type: 'siliciclastic' }));
   for (let k = 0; k < v.length; k++) {
-    const r = roundR(v[k], 0);
-    const j = sc.value.map((x, i) => (x === r ? i : -1)).filter((i) => i >= 0);
-    if (j.length === 1) {
-      out[k] = sc.phi[j[0]];
+    const x = v[k];
+    if (isNA(x)) { continue; }
+    if (x <= vals[0]) { out[k] = phis[0]; continue; }
+    if (x >= vals[vals.length - 1]) { out[k] = phis[phis.length - 1]; continue; }
+    for (let j = 0; j < vals.length - 1; j++) {
+      if (x >= vals[j] && x <= vals[j + 1]) {
+        const u = (x - vals[j]) / (vals[j + 1] - vals[j]);
+        out[k] = phis[j] + (phis[j + 1] - phis[j]) * u;
+        break;
+      }
     }
   }
   return out;
@@ -191,6 +206,87 @@ export function strataSeries(project, { step = null, gaps = NaN } = {}) {
   return out;
 }
 
+/** strata_curves_wide(project): wide {DEPTH, ...curves} table. */
+export function strataCurvesWide(project, { unitsInHeader = false } = {}) {
+  const p = normaliseProject(project);
+  const cv = p.curves;
+  if (!cv || nrow(cv) === 0) {
+    return { DEPTH: [] };
+  }
+  const depths = unique(cv.dt.filter((v) => Number.isFinite(v))).slice().sort((a, b) => a - b);
+  const nms = unique(cv.name);
+  const out = { DEPTH: depths };
+  for (const nm of nms) {
+    let unit = '';
+    const col = new Array(depths.length).fill(NaN);
+    for (let r = 0; r < nrow(cv); r++) {
+      if (cv.name[r] !== nm || !Number.isFinite(cv.dt[r]) || !Number.isFinite(cv.value[r])) { continue; }
+      if (unit === '' && !isNA(cv.unit[r]) && String(cv.unit[r]).length > 0) { unit = String(cv.unit[r]); }
+      const idx = depths.indexOf(cv.dt[r]);
+      if (idx >= 0) { col[idx] = cv.value[r]; }
+    }
+    const hdr = unitsInHeader && unit !== '' ? nm + ' (' + unit + ')' : nm;
+    out[hdr] = col;
+  }
+  return out;
+}
+
+/** strata_proxies(project, { step }): strictly ascending, numeric, gap-interpolated table (proxy.csv). */
+export function strataProxies(project, { step = null } = {}) {
+  const p = normaliseProject(project);
+  const s = strataSeries(p, { step });
+  const dArr = p.options.core === true && Array.isArray(s.core_depth) ? s.core_depth : s.depth;
+  const idxAll = dArr.map((_, i) => i).sort((a, b) => dArr[a] - dArr[b]);
+  const okIdx = idxAll.filter((i) => Number.isFinite(s.grain_class[i]));
+  const keep = okIdx.length >= 2
+    ? idxAll.slice(idxAll.indexOf(okIdx[0]), idxAll.indexOf(okIdx[okIdx.length - 1]) + 1)
+    : idxAll;
+  const xk = keep.map((i) => dArr[i]);
+  const interpVec = (xs, ys, xout) => {
+    const pts = [];
+    for (let i = 0; i < xs.length; i++) {
+      if (Number.isFinite(xs[i]) && Number.isFinite(ys[i])) { pts.push([xs[i], ys[i]]); }
+    }
+    if (pts.length === 0) { return xout.map(() => NaN); }
+    if (pts.length === 1) { return xout.map(() => pts[0][1]); }
+    pts.sort((a, b) => a[0] - b[0]);
+    return xout.map((x) => {
+      if (x <= pts[0][0]) { return pts[0][1]; }
+      if (x >= pts[pts.length - 1][0]) { return pts[pts.length - 1][1]; }
+      let lo = 0, hi = pts.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid][0] <= x) { lo = mid; } else { hi = mid; }
+      }
+      const dx = pts[hi][0] - pts[lo][0];
+      return dx === 0 ? pts[lo][1] : pts[lo][1] + (pts[hi][1] - pts[lo][1]) * ((x - pts[lo][0]) / dx);
+    });
+  };
+  const out = { depth: xk };
+  for (const cn of ['grain_class', 'phi', 'relief', 'grey', 'L', 'a', 'b', 'lith_code']) {
+    const raw = keep.map((i) => Number(s[cn][i]));
+    out[cn] = interpVec(xk, raw, xk);
+  }
+  if (p.curves && nrow(p.curves) > 0) {
+    for (const nm of unique(p.curves.name)) {
+      const xs = [], ys = [];
+      for (let r = 0; r < nrow(p.curves); r++) {
+        if (p.curves.name[r] === nm && Number.isFinite(p.curves.dt[r]) && Number.isFinite(p.curves.value[r])) {
+          xs.push(p.curves.dt[r]);
+          ys.push(p.curves.value[r]);
+        }
+      }
+      if (xs.length >= 2) {
+        let key = nm;
+        let suffix = 1;
+        while (Object.hasOwn(out, key)) { key = nm + '.' + (suffix++); }
+        out[key] = interpVec(xs, ys, xk);
+      }
+    }
+  }
+  return out;
+}
+
 /** .opt_strings(x): options as one string each. */
 export function optStrings(x) {
   return Object.values(x).map((v) => formatVec(asArr(v)).join(','));
@@ -230,50 +326,102 @@ function formatOne(v) {
 /** .load_script(name): lines of load_section.R. */
 export function loadScript(name) {
   return [
-    '# load_section.R: reads a section exported by Strativis ####',
+    '# load_section.R: reads and processes a section exported by Strativis ####',
     '# Run it from the folder that holds the exported files.',
     '',
     'beds <- read.csv("beds.csv", stringsAsFactors = FALSE)',
     'series <- read.csv("series.csv", stringsAsFactors = FALSE)',
+    'proxy_all <- if (file.exists("proxy.csv")) { read.csv("proxy.csv", check.names = FALSE, stringsAsFactors = FALSE) } else { NULL }',
     'litho <- read.csv("litholog.csv", stringsAsFactors = FALSE)',
     'symbols <- read.csv("symbols.csv", stringsAsFactors = FALSE)',
     'units <- read.csv("units.csv", stringsAsFactors = FALSE)',
     'samples <- read.csv("samples.csv", stringsAsFactors = FALSE)',
     'curves <- read.csv("curves.csv", stringsAsFactors = FALSE)',
+    'curves_wide <- if (file.exists("curves_wide.csv")) { read.csv("curves_wide.csv", check.names = FALSE, stringsAsFactors = FALSE) } else { NULL }',
     'photos <- read.csv("photos.csv", stringsAsFactors = FALSE)  # images in the photos folder',
     'orientations <- read.csv("orientations.csv", stringsAsFactors = FALSE)',
     '',
-    '# Strativis: the full project, the PDF, the series ####',
+    '# Regular, ascending two-column proxy series (grain_class, phi, grey, L, relief...) ####',
+    'if (!is.null(proxy_all) && all(c("depth", "grain_class") %in% names(proxy_all))) {',
+    '  proxy <- proxy_all[, c("depth", "grain_class")]',
+    '} else {',
+    '  d_col <- if ("core_depth" %in% names(series)) { "core_depth" } else { "depth" }',
+    '  ord <- order(series[[d_col]])',
+    '  px <- series[[d_col]][ord]',
+    '  py <- series$grain_class[ord]',
+    '  ok <- is.finite(py)',
+    '  if (sum(ok) >= 2) {',
+    '    rng <- range(which(ok))',
+    '    idx <- rng[1]:rng[2]',
+    '    proxy <- data.frame(depth = px[idx], grain_class = approx(px[ok], py[ok], xout = px[idx], rule = 2)$y)',
+    '  } else {',
+    '    proxy <- data.frame(depth = px[ok], grain_class = py[ok])',
+    '  }',
+    '}',
+    '',
+    '# 1. Strativis: full project, PDF, two-way curve/EMD/tuning bridges ####',
     'if (requireNamespace("Strativis", quietly = TRUE)) {',
     '  p <- Strativis::read_strata("' + name + '.strata.json")',
     '  print(p)',
+    '  # prx <- Strativis::strata_proxy(p, "phi")',
+    '  # ev  <- Strativis::strata_events(p, ranges = TRUE)  # FAD/LAD for conopR::conop_data()',
+    '  # ost <- Strativis::strata_orientation_stats(p)',
     '  # Strativis::strata_pdf(p, "my_log.pdf")',
-    '  # Strativis::run_app(p)',
     '}',
     '',
-    '# StratigrapheR: litholog polygons from base (l), top (r), hardness (h) ####',
+    '# 2. StratigrapheR: shaped or rectangular litholog polygons, units & stereonet ####',
     'if (requireNamespace("StratigrapheR", quietly = TRUE)) {',
-    '  log <- StratigrapheR::litholog(l = litho$l, r = litho$r, h = litho$h, i = litho$i)',
-    '  StratigrapheR::whiteSet(xlim = c(0, max(litho$h) + 1), ylim = range(c(litho$l, litho$r)))',
+    '  log <- if (exists("p") && requireNamespace("Strativis", quietly = TRUE)) {',
+    '    Strativis::as_litholog(p, shaped = TRUE)',
+    '  } else {',
+    '    StratigrapheR::litholog(l = litho$l, r = litho$r, h = litho$h, i = litho$i)',
+    '  }',
+    '  StratigrapheR::whiteSet(xlim = c(0, max(litho$h, na.rm = TRUE) + 1), ylim = range(c(litho$l, litho$r), na.rm = TRUE))',
     '  StratigrapheR::multigons(log$i, log$xy, log$dt, col = litho$colour)',
+    '  # st <- Strativis::strata_stereonet_data(p); StratigrapheR::earnet(); StratigrapheR::earplanes(st$planes$strike, st$planes$dip, st$planes$quadrant)',
+    '} else if (nrow(proxy) > 0) {',
+    '  plot(proxy$grain_class, proxy$depth, type = "s", xlab = "grain-size class", ylab = "depth")',
     '}',
     '',
-    '# WaverideR (or astrochron): evenly sampled two-column series ####',
-    '# grain_class, phi, grey, L, lith_code... can all be used as proxies',
-    'proxy <- series[!is.na(series$grain_class), c("depth", "grain_class")]',
-    'if (requireNamespace("WaverideR", quietly = TRUE)) {',
-    '  # wt <- WaverideR::analyze_wavelet(data = proxy, dj = 1/100, lowerPeriod = 0.1,',
+    '# 3. WaverideR: wavelets, superlets, cycle extraction, INPEFA & lithlog_disc ####',
+    'if (nrow(proxy) >= 4 && requireNamespace("WaverideR", quietly = TRUE)) {',
+    '  dt <- median(diff(proxy$depth))',
+    '  # wt  <- WaverideR::analyze_wavelet(data = proxy, dj = 1/100, lowerPeriod = 2 * dt,',
     '  #   upperPeriod = diff(range(proxy$depth)) / 2, verbose = FALSE, omega_nr = 6)',
-    '  # WaverideR::plot_wavelet(wt)',
+    '  # cyc <- WaverideR::extract_signal_stable(wt, cycle = 1.0, period_up = 1.3, period_down = 0.7, add_mean = FALSE)',
+    '  # inp <- WaverideR::inpefa(proxy, genplot = FALSE)',
+    '  # p   <- Strativis::strata_add_curve(p, cyc, name = "Cycle_1m")  # plot beside log!',
     '}',
-    'plot(proxy$grain_class, proxy$depth, type = "s", xlab = "grain-size class", ylab = "depth")'
+    '',
+    '# 4. astrochron: MTM, EHA, Taner filter, Hilbert envelope, TimeOpt & tuning ####',
+    'if (nrow(proxy) >= 8 && requireNamespace("astrochron", quietly = TRUE)) {',
+    '  # ac  <- astrochron::read("proxy.csv", verbose = FALSE)  # or use `proxy` directly',
+    '  # mtm <- astrochron::mtm(proxy, tbw = 2, padfac = 5, genplot = FALSE, verbose = FALSE, output = 1)',
+    '  # tan <- astrochron::taner(proxy, flow = 0.5, fhigh = 1.5, roll = 1e3, genplot = FALSE, verbose = FALSE)',
+    '  # env <- astrochron::hilbert(tan, genplot = FALSE, verbose = FALSE)',
+    '  # p   <- Strativis::strata_add_curve(p, env, name = "Hilbert_env")',
+    '  # p_kyr <- Strativis::strata_tune(p, age_model, unit = "kyr")',
+    '}',
+    '',
+    '# 5. DecomposeR: Empirical Mode Decomposition (even or uneven series) & IMF curves ####',
+    'if (nrow(proxy) >= 8 && requireNamespace("DecomposeR", quietly = TRUE)) {',
+    '  # emd <- DecomposeR::extricate(xy = proxy[[2]], dt = proxy[[1]], nimf = 5, repl = 1, comb = 20,',
+    '  #   speak = FALSE, plot_process = FALSE, pdf = FALSE, openfile = FALSE)',
+    '  # pls <- DecomposeR::inst.pulse(emd, method = "HT", plot = FALSE)',
+    '  # rat <- DecomposeR::inst.ratio(pls, plot = FALSE, openfile = FALSE)',
+    '  # p   <- Strativis::strata_add_emd(p, emd, modes = 1:3)  # draw IMFs beside log!',
+    '}',
+    '',
+    '# 6. CycloDesk / BasinDesk / conopR ####',
+    '# CycloDesk::read_series("proxy.csv")  # or ".strata.json", "_export.zip", "curves_wide.csv"',
+    '# BasinDesk::bd_core_import(prj, "beds.csv", well = "WELL_1")'
   ];
 }
 
 /** File name stub of a project: the title with other characters as "_". */
 export function exportName(p) {
   let name = String(p.meta.title).replace(/[^A-Za-z0-9_-]+/g, '_');
-  if (name === '' || name === '_') {
+  if (/^_*$/.test(name)) {
     name = 'section';
   }
   return name;
@@ -302,10 +450,14 @@ export async function strataExport(project, { step = null, pdf = true } = {}) {
   files['litholog.csv'] = writeCsv(strataLitholog(p));
   const s = strataSeries(p, { step });
   files['series.csv'] = writeCsv(s);
+  files['proxy.csv'] = writeCsv(strataProxies(p, { step: s.step }));
   files['symbols.csv'] = writeCsv(p.symbols);
   files['units.csv'] = writeCsv(p.units);
   files['samples.csv'] = writeCsv(p.samples);
   files['curves.csv'] = writeCsv(p.curves);
+  if (p.curves && nrow(p.curves) > 0) {
+    files['curves_wide.csv'] = writeCsv(strataCurvesWide(p, { unitsInHeader: true }));
+  }
   files['photos.csv'] = writeCsv(p.photos);
   files['orientations.csv'] = writeCsv(p.orientations);
   const md = {

@@ -1,0 +1,2 @@
+- Verbesserte Stabilität beim Kompass-Klinometer, ungefährem GPS-Standort, mehrspaltigen Profilen und adaptivem App-Symbol.
+- Erweiterter R-Export (proxy.csv, curves_wide.csv sowie Skripte für StratigrapheR, WaverideR, astrochron und DecomposeR).

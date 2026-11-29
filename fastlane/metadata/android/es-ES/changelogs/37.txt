@@ -1,0 +1,5 @@
+- Guía rápida interactiva de 5 pasos en el primer inicio.
+- Manual sin conexión con búsqueda instantánea y nuevo capítulo de preguntas frecuentes (FAQ).
+- Restauración completa de copias .zip con columnas y fotos de afloramiento.
+- Edición de estratos y miniaturas mucho más fluida.
+- Opciones directas para valorar y enviar comentarios.

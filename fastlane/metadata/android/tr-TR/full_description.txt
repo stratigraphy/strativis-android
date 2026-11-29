@@ -34,6 +34,6 @@ R ile uyumlu
 - Projeleri (.strata.json) kaydedin ve açın, tabakaları CSV olarak dışa aktarın.
 
 Gizli ve ücretsiz
-- Hesap yok, reklam yok, izleme yok. Verileriniz telefonunuzda kalır. GPS yalnızca "GPS konumunu al" düğmesine dokunduğunuzda kullanılır. Strativis çalışmanıza yardımcı oluyorsa, onu bir bağışla destekleyebilirsiniz (Hakkında sayfası).
+- Hesap yok, reklam yok, izleme yok. Verileriniz telefonunuzda kalır. GPS yalnızca "GPS konumunu al" düğmesine dokunduğunuzda kullanılır.
 
 Strativis, Dr. Michiel Arts (Sedimanter Petroloji, Jeoloji Bölümü, Université de Liège) tarafından geliştirilmektedir. Çizim motoru, StratigrapheR (Wouters et al. 2021, The R Journal) üzerine kurulu lithoglyph ve Strativis R paketleridir; uygulamanın R olmadan çevrimdışı çalışması için JavaScript'e aktarılmıştır. Simgeler, desenler ve renkler, örneğin Sedimentology Utrecht log lejantında ve Nichols (2009), Sedimentology and Stratigraphy kitabında derlenen kurallara uyar.

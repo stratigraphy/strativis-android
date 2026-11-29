@@ -1,0 +1,2 @@
+- कंपास-क्लिनोमीटर अभिविन्यास लॉक, अनुमानित GPS स्थान समर्थन, बहु-स्तंभ लेआउट और अनुकूली ऐप आइकन में सुधार।
+- बेहतर R निर्यात (proxy.csv, curves_wide.csv और StratigrapheR, WaverideR, astrochron व DecomposeR समर्थन)।

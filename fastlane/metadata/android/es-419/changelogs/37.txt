@@ -1,0 +1,5 @@
+- Interactive 5-step Quick Tour on first launch (reopenable anytime from the menu and Manual).
+- Searchable offline Manual with a new FAQ & troubleshooting chapter.
+- Full ZIP backup restore: reopen exported .zip archives directly, including outcrop photos.
+- Faster, lag-free bed editing and smoother thumbnail scrolling.
+- Added direct Rate & Send Feedback options.

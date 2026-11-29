@@ -6,12 +6,15 @@ import { SvgBackend } from './engine/rgfx.js';
 import { unitRank } from './engine/sv_document.js';
 import { drawMiniBed } from './minibed.js';
 import { openColourPicker } from './colour.js';
-import { makeZip } from './zip.js';
+import { makeZip, readZip } from './zip.js';
+import { PLAY_STORE, SUPPORT_MENU_TEXT, ABOUT_FOOT_TEXT, editionSupportBlock } from './edition.js';
+import { setupPdfText } from './pdftext.js';
 import { openHelp } from './help.js';
 import { t as T, term, loadLang, savedLang, saveLang, translatePage, LANGS, getLang } from './i18n.js';
 
 const STORE_KEY = 'strativis.workspace.v1';
 const OLD_KEY = 'strativis.project.v1';
+const TOUR_KEY = 'strativis.tour.v1';
 const BED_FIELDS = ['id', 'thickness', 'base', 'top', 'lithology', 'grain', 'grain_top', 'contact',
   'side', 'surface', 'structure', 'fossils', 'bioturbation', 'relief', 'relief_shape', 'fill', 'description', 'fault_angle', 'fault_sense', 'dip', 'dip_dir', 'bouma'];
 const SYM_FIELDS = ['dt', 'name', 'column', 'angle', 'bed', 'pos'];
@@ -35,6 +38,8 @@ let pvPage = 1;
 let pvPages = 1;
 let pvZoom = 1;
 let dirtyPreview = true;
+let dirtyBedSheet = false;
+let isFirstLaunch = false;
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -148,11 +153,27 @@ function normalise(p) {
 function newSecId() {
   return 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
 }
-function save() {
-  if (ws) {
+let saveTimer = null;
+let saveDirty = false;
+function flushSave() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  if (saveDirty && ws) {
+    saveDirty = false;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(ws)); } catch (e) { toast('Storage full: save your sections as files'); }
   }
+}
+function save(immediate = false) {
   dirtyPreview = true;
+  if (!ws) { return; }
+  saveDirty = true;
+  if (immediate) { flushSave(); return; }
+  if (saveTimer) { clearTimeout(saveTimer); }
+  saveTimer = setTimeout(flushSave, 180);
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushSave);
+  window.addEventListener('beforeunload', flushSave);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { flushSave(); } });
 }
 function currentSection() {
   return ws.sections.find((s) => s.id === ws.current);
@@ -201,7 +222,8 @@ function saveBytes(name, mime, bytes) {
 }
 window.onAndroidSaved = (msg) => toast(msg);
 function stubOf(p) {
-  return (p.meta.title || 'section').replace(/[^A-Za-z0-9_-]+/g, '_') || 'section';
+  const s = (p.meta.title || 'section').replace(/[^A-Za-z0-9_-]+/g, '_');
+  return /^_*$/.test(s) ? 'section' : s;
 }
 
 // R engine ####
@@ -350,12 +372,16 @@ async function exportZip(all) {
 }
 
 // Section, layout and colour forms ####
+let secTitleTimer = null;
 function bindForms() {
   for (const el of $$('[data-meta]')) {
     el.addEventListener('input', () => {
       project.meta[el.dataset.meta] = el.value;
       save();
-      if (el.dataset.meta === 'title') { renderSections(); }
+      if (el.dataset.meta === 'title') {
+        clearTimeout(secTitleTimer);
+        secTitleTimer = setTimeout(renderSections, 150);
+      }
     });
   }
   for (const el of $$('[data-opt]')) {
@@ -445,8 +471,8 @@ function renderLithoColours() {
     const own = project.palette[l];
     const col = own || schemeColour(l) || '#ffffff';
     const li = document.createElement('li');
-    li.innerHTML = `<span class="sw" style="background:${col}"></span><span class="main"><div class="t1">${label(l)}</div>
-      <div class="t2">${own ? T('own colour') + ' ' + own : T('{s} scheme', { s: T(project.options.colours) })}</div></span>`;
+    li.innerHTML = `<span class="sw" style="background:${escapeHtml(col)}"></span><span class="main"><div class="t1">${escapeHtml(label(l))}</div>
+      <div class="t2">${escapeHtml(own ? T('own colour') + ' ' + own : T('{s} scheme', { s: T(project.options.colours) }))}</div></span>`;
     if (own) {
       const rs = document.createElement('button');
       rs.className = 'small';
@@ -530,33 +556,43 @@ function insertBar(at) {
 // a few at a time, so the list stays responsive
 let thumbJobs = [];
 let thumbRun = 0;
-function drawThumbs() {
+function drawThumbs(delay = 0) {
   const run = ++thumbRun;
   const jobs = thumbJobs;
   thumbJobs = [];
-  let draw;
-  try { draw = engineBedThumbs(project); } catch (e) { console.warn('thumbnails: ' + (e.message || e)); return; }
-  // room for the drawing: the width of the first row's preview box
-  const box = jobs.length ? jobs[0][1].parentElement : null;
-  const maxW = Math.max(120, (box && box.clientWidth) || 300);
-  let i = 0;
-  const step = () => {
-    if (run !== thumbRun) { return; } // the list was drawn again
-    const t0 = performance.now();
-    while (i < jobs.length && performance.now() - t0 < 30) {
-      const [k, cv] = jobs[i++];
-      if (cv.isConnected) {
-        try { draw(k, cv, maxW, 64); } catch (e) { /* keep the sketch */ }
+  if (!jobs.length) { return; }
+  const nextFrame = (fn) => (typeof requestAnimationFrame === 'function' && !document.hidden
+    ? requestAnimationFrame(fn) : setTimeout(fn, 0));
+  const start = () => {
+    if (run !== thumbRun) { return; }
+    // room for the drawing: the width of the first row's preview box
+    const box = jobs[0][1] ? jobs[0][1].parentElement : null;
+    const maxW = Math.max(120, (box && box.clientWidth) || 300);
+    const pending = jobs.filter(([, cv]) => cv && cv.isConnected && !(cv.width > 0 && cv._wantSig && cv.dataset.sig === cv._wantSig + '@' + maxW));
+    if (!pending.length) { return; }
+    let draw;
+    try { draw = engineBedThumbs(project); } catch (e) { console.warn('thumbnails: ' + (e.message || e)); return; }
+    let i = 0;
+    const step = () => {
+      if (run !== thumbRun) { return; } // the list was drawn again
+      const t0 = performance.now();
+      while (i < pending.length && performance.now() - t0 < 10) {
+        const [k, cv] = pending[i++];
+        if (cv.isConnected) {
+          try {
+            draw(k, cv, maxW, 64);
+            if (cv._wantSig) { cv.dataset.sig = cv._wantSig + '@' + maxW; }
+          } catch (e) { /* keep the sketch */ }
+        }
       }
-    }
-    if (i < jobs.length) { setTimeout(step, 0); }
+      if (i < pending.length) { nextFrame(step); }
+    };
+    step();
   };
-  setTimeout(step, 0);
+  if (delay > 0) { setTimeout(start, delay); } else { nextFrame(start); }
 }
 // photos, measurements and Bouma divisions of a bed, for the bed list
-function bedExtras(b) {
-  const np = project.photos.filter((x) => x.bed === b.id).length;
-  const no = project.orientations.filter((x) => x.bed === b.id).length;
+function bedExtras(b, np, no) {
   let s = '';
   if (!isNA(b.bouma) && b.bouma !== '') { const d = ['a', 'b', 'c', 'd', 'e'].filter((c) => String(b.bouma).toLowerCase().replace(/t/g, '').includes(c)); if (d.length) { s += ' \u00b7 Bouma T' + d.join(''); } }
   if (!isNA(b.dip)) { s += ' \u00b7 ' + T('dip') + ' ' + fmt(b.dip) + '\u00b0' + (isNA(b.dip_dir) ? '' : '/' + fmt(b.dip_dir)); }
@@ -564,10 +600,46 @@ function bedExtras(b) {
   if (np) { s += ' \u00b7 ' + T(np > 1 ? '{n} photos' : '{n} photo', { n: np }); }
   return s;
 }
-function renderBeds() {
+function projectThumbSig() {
+  const o = project.options;
+  let hasR = 0, hasS = 0, hasB = 0, hasF = 0, hasT = 0;
+  for (const b of project.beds) {
+    if (!isNA(b.relief) && Number(b.relief) !== 0) { hasR = 1; }
+    if (!isNA(b.structure)) { hasS = 1; }
+    if (!isNA(b.bioturbation)) { hasB = 1; }
+    if (!isNA(b.fossils)) { hasF = 1; }
+  }
+  for (const s of project.symbols) {
+    if (s.column === 'transport') { hasT = 1; }
+    else if (s.column === 'structures') { hasS = 1; }
+    else if (s.column === 'bioturbation') { hasB = 1; }
+    else if (s.column === 'fossils') { hasF = 1; }
+  }
+  return [o.layout, o.scale, o.colours, o.class_width, o.symbol_size, o.pattern_scale, o.corner, o.amp, o.relief_style, hasR, hasS, hasB, hasF, hasT].join('|');
+}
+function renderBeds(visualTops) {
   const ol = $('#bed-list');
+  // Keep already-drawn canvases by bed id so reordering or updating beds never flashes back to sketches
+  const oldCanvases = new Map();
+  for (const prev of ol.querySelectorAll('li.bed[data-id]')) {
+    const cv = prev.querySelector('canvas.mini');
+    if (cv && cv.width > 0) { oldCanvases.set(prev.dataset.id, cv); }
+  }
   ol.innerHTML = '';
   thumbJobs = [];
+  // O(N) pre-indexed counts and symbol signatures per bed
+  const symCounts = new Map(), photoCounts = new Map(), oriCounts = new Map(), symSigs = new Map();
+  for (const s of project.symbols) {
+    if (!isNA(s.bed)) {
+      symCounts.set(s.bed, (symCounts.get(s.bed) || 0) + 1);
+      symSigs.set(s.bed, (symSigs.get(s.bed) || '') + ';' + s.name + ':' + s.column + ':' + s.pos + ':' + s.angle);
+    }
+  }
+  for (const ph of project.photos) { if (!isNA(ph.bed)) { photoCounts.set(ph.bed, (photoCounts.get(ph.bed) || 0) + 1); } }
+  for (const o of project.orientations) { if (!isNA(o.bed)) { oriCounts.set(o.bed, (oriCounts.get(o.bed) || 0) + 1); } }
+  const freeSyms = project.symbols.filter((s) => isNA(s.bed) && !isNA(s.dt));
+  const pSig = projectThumbSig();
+  const smooth = project.options.relief_style === 'smooth';
   const n = project.beds.length;
   ol.appendChild(insertBar(n));
   for (let k = n - 1; k >= 0; k--) {
@@ -575,16 +647,34 @@ function renderBeds() {
     const li = document.createElement('li');
     li.className = 'bed';
     li.dataset.k = k;
+    li.dataset.id = b.id;
     if (k === selBed) { li.classList.add('sel'); }
-    const ns = bedSymbols(b).length;
-    li.innerHTML = `<span class="drag" title="${T('Drag to move')}" aria-label="${T('Drag to move')}">\u2261</span>
-      <span class="main"><div class="t1">${k + 1}. ${label(b.lithology)} \u00b7 ${fmt(b.thickness)} ${project.options.unit}</div>
-      <div class="t2">${isCore() ? T('depth') + ' ' + fmt(depthOf(b.top)) + '\u2013' + fmt(depthOf(b.base)) : fmt(b.base) + '\u2013' + fmt(b.top)} \u00b7 ${label(b.grain)} \u00b7 ${label(b.contact)}${ns ? ' \u00b7 ' + T(ns > 1 ? '{n} symbols' : '{n} symbol', { n: ns }) : ''}${bedExtras(b)}${isNA(b.description) ? '' : ' \u00b7 ' + escapeHtml(b.description)}</div></span>
-      <span class="rowbtns"><button class="rb" data-a="dup" title="${T('Duplicate (copy on top of this bed)')}" aria-label="${T('Duplicate')}">\u29c9</button></span>
+    const ns = symCounts.get(b.id) || 0;
+    const np = photoCounts.get(b.id) || 0;
+    const no = oriCounts.get(b.id) || 0;
+    li.innerHTML = `<span class="drag" title="${escapeHtml(T('Drag to move'))}" aria-label="${escapeHtml(T('Drag to move'))}">\u2261</span>
+      <span class="main"><div class="t1">${k + 1}. ${escapeHtml(label(b.lithology))} \u00b7 ${fmt(b.thickness)} ${escapeHtml(project.options.unit)}</div>
+      <div class="t2">${isCore() ? escapeHtml(T('depth')) + ' ' + fmt(depthOf(b.top)) + '\u2013' + fmt(depthOf(b.base)) : fmt(b.base) + '\u2013' + fmt(b.top)} \u00b7 ${escapeHtml(label(b.grain))} \u00b7 ${escapeHtml(label(b.contact))}${ns ? ' \u00b7 ' + escapeHtml(T(ns > 1 ? '{n} symbols' : '{n} symbol', { n: ns })) : ''}${escapeHtml(bedExtras(b, np, no))}${isNA(b.description) ? '' : ' \u00b7 ' + escapeHtml(b.description)}</div></span>
+      <span class="rowbtns"><button class="rb" data-a="dup" title="${escapeHtml(T('Duplicate (copy on top of this bed)'))}" aria-label="${escapeHtml(T('Duplicate'))}">\u29c9</button></span>
       <div class="thumb"><canvas class="mini"></canvas></div>`;
-    drawMiniBed(li.querySelector('canvas'), b, bedColour(b), { scale: project.options.scale, nSymbols: ns, width: 140, height: 60 });
-    thumbJobs.push([k, li.querySelector('canvas')]);
-    const open = () => { if (justDragged) { return; } selBed = k; renderBeds(); openBed(k); };
+    let cv = li.querySelector('canvas');
+    const prevCv = oldCanvases.get(b.id);
+    if (prevCv) {
+      cv.replaceWith(prevCv);
+      cv = prevCv;
+    } else {
+      drawMiniBed(cv, b, bedColour(b), { scale: project.options.scale, nSymbols: ns, width: 140, height: 64 });
+    }
+    const fSig = freeSyms.length ? freeSyms.filter((s) => Number(s.dt) >= b.base && Number(s.dt) <= b.top).map((s) => s.name + ':' + s.column + ':' + (Number(s.dt) - b.base) + ':' + s.angle).join(';') : '';
+    const rNeigh = smooth ? ((project.beds[k - 1] || {}).relief || 0) + ',' + ((project.beds[k + 1] || {}).relief || 0) : '';
+    cv._wantSig = pSig + '||' + [b.thickness, b.lithology, b.grain, b.grain_top, b.contact, b.fault_angle, b.fault_sense, b.side, b.surface, b.bioturbation, b.relief, b.relief_shape, b.structure, b.fossils, bedColour(b), symSigs.get(b.id) || '', fSig, rNeigh].join('|');
+    thumbJobs.push([k, cv]);
+    const open = () => {
+      if (justDragged) { return; }
+      selBed = k;
+      for (const row of ol.querySelectorAll('li.bed')) { row.classList.toggle('sel', Number(row.dataset.k) === selBed); }
+      openBed(k);
+    };
     li.querySelector('.main').addEventListener('click', open);
     li.querySelector('.thumb').addEventListener('click', open);
     // press and move on the handle drags the bed at once
@@ -593,7 +683,7 @@ function renderBeds() {
     // long press anywhere on the bed (not on its buttons) also picks it up
     li.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.rowbtns') || e.target.closest('.drag') || e.button > 0) { return; }
-      const x0 = e.clientX, y0 = e.clientY;
+      const x0 = e.clientX, y0 = e.clientY, pid = e.pointerId;
       const cancel = () => {
         clearTimeout(timer);
         li.removeEventListener('pointermove', onMove);
@@ -604,7 +694,7 @@ function renderBeds() {
       const timer = setTimeout(() => {
         cancel();
         if (navigator.vibrate) { try { navigator.vibrate(30); } catch (err) { /* no vibration */ } }
-        startDrag(e, li);
+        startDrag({ clientY: y0, pointerId: pid, cancelable: false, preventDefault() {} }, li);
       }, 300);
       li.addEventListener('pointermove', onMove);
       li.addEventListener('pointerup', cancel);
@@ -613,7 +703,27 @@ function renderBeds() {
     ol.appendChild(li);
     ol.appendChild(insertBar(k));
   }
-  drawThumbs();
+  if (visualTops) {
+    const animated = [];
+    for (const row of ol.querySelectorAll('li.bed[data-id]')) {
+      const oldTop = visualTops.get(row.dataset.id);
+      if (oldTop === undefined) { continue; }
+      const dy = oldTop - row.getBoundingClientRect().top;
+      if (Math.abs(dy) > 0.5) {
+        row.style.transition = 'none';
+        row.style.transform = `translateY(${dy}px)`;
+        animated.push(row);
+      }
+    }
+    if (animated.length) {
+      void ol.offsetHeight;
+      for (const row of animated) {
+        row.style.transition = '';
+        row.style.transform = '';
+      }
+    }
+  }
+  drawThumbs(visualTops ? 140 : 0);
   renderStats();
 }
 
@@ -623,10 +733,17 @@ document.addEventListener('touchmove', (e) => { if (drag) { e.preventDefault(); 
 function startDrag(e, li) {
   if (e.cancelable) { e.preventDefault(); }
   const ol = $('#bed-list');
+  const mainEl = $('main');
   const items = Array.from(ol.querySelectorAll('li.bed'));
-  ol.classList.add('dragging');
+  const from = items.indexOf(li);
+  if (from < 0) { return; }
+  // clear any leftover inline transition/transform before measuring rects
+  for (const x of items) { x.style.transition = 'none'; x.style.transform = ''; }
+  void ol.offsetHeight;
   const rects = items.map((x) => x.getBoundingClientRect());
-  drag = { li, items, rects, from: items.indexOf(li), to: items.indexOf(li), y0: e.clientY, id: e.pointerId, moved: false };
+  for (const x of items) { x.style.transition = ''; }
+  ol.classList.add('dragging');
+  drag = { li, items, rects, from, to: from, y0: e.clientY, lastY: e.clientY, scroll0: mainEl.scrollTop, id: e.pointerId, moved: false };
   li.classList.add('lifted');
   try { li.setPointerCapture(e.pointerId); } catch (err) { /* pointer already released */ }
   li.addEventListener('pointermove', moveDrag);
@@ -635,7 +752,12 @@ function startDrag(e, li) {
 }
 function moveDrag(e) {
   if (!drag || e.pointerId !== drag.id) { return; }
-  const dy = e.clientY - drag.y0;
+  drag.lastY = e.clientY;
+  const mainEl = $('main');
+  const m = mainEl.getBoundingClientRect();
+  if (e.clientY < m.top + 40) { mainEl.scrollTop -= 12; } else if (e.clientY > m.bottom - 40) { mainEl.scrollTop += 12; }
+  const dScroll = mainEl.scrollTop - drag.scroll0;
+  const dy = (e.clientY - drag.y0) + dScroll;
   if (Math.abs(dy) > 6) { drag.moved = true; }
   const r = drag.rects[drag.from];
   const mid = r.top + r.height / 2 + dy;
@@ -647,21 +769,20 @@ function moveDrag(e) {
   }
   if (mid < drag.rects[0].top + drag.rects[0].height / 2) { to = 0; }
   drag.to = Math.max(0, Math.min(drag.items.length - 1, to));
-  const h = r.height + 6;
+  // exact slot step including the insert bar and margins between beds
+  const shiftUp = drag.from < drag.to ? drag.rects[drag.from + 1].top - r.top : 0;
+  const shiftDown = drag.from > drag.to ? r.bottom - drag.rects[drag.from - 1].bottom : 0;
   drag.items.forEach((x, i) => {
     if (i === drag.from) {
       x.style.transform = `translateY(${dy}px)`;
     } else if (drag.from < drag.to && i > drag.from && i <= drag.to) {
-      x.style.transform = `translateY(${-h}px)`;
+      x.style.transform = `translateY(${-shiftUp}px)`;
     } else if (drag.from > drag.to && i < drag.from && i >= drag.to) {
-      x.style.transform = `translateY(${h}px)`;
+      x.style.transform = `translateY(${shiftDown}px)`;
     } else {
       x.style.transform = '';
     }
   });
-  // keep the dragged bed in view
-  const m = $('main').getBoundingClientRect();
-  if (e.clientY < m.top + 40) { $('main').scrollTop -= 12; } else if (e.clientY > m.bottom - 40) { $('main').scrollTop += 12; }
 }
 function endDrag(e) {
   if (!drag) { return; }
@@ -669,15 +790,21 @@ function endDrag(e) {
   li.removeEventListener('pointermove', moveDrag);
   li.removeEventListener('pointerup', endDrag);
   li.removeEventListener('pointercancel', endDrag);
-  for (const x of items) { x.style.transform = ''; }
-  li.classList.remove('lifted');
-  $('#bed-list').classList.remove('dragging');
   drag = null;
   if (moved) {
     justDragged = true;
     setTimeout(() => { justDragged = false; }, 350);
   }
-  if (to === from) { return; }
+  if (to === from) {
+    li.classList.remove('lifted');
+    $('#bed-list').classList.remove('dragging');
+    void li.offsetWidth;
+    for (const x of items) { x.style.transform = ''; }
+    return;
+  }
+  // Snapshot exact current visual screen position of every row right before DOM reorder
+  const visualTops = new Map(items.map((x) => [x.dataset.id, x.getBoundingClientRect().top]));
+  $('#bed-list').classList.remove('dragging');
   // list shows the top bed first: list position i is bed n - 1 - i
   const n = project.beds.length;
   const bFrom = n - 1 - from;
@@ -688,7 +815,7 @@ function endDrag(e) {
   normalise(project);
   save();
   selBed = bTo;
-  renderBeds();
+  renderBeds(visualTops);
   fillForms();
   toast(T('Bed moved to position {n}', { n: bTo + 1 }));
 }
@@ -699,8 +826,8 @@ function renderSymbols() {
   project.symbols.forEach((s, k) => {
     const b = project.beds.find((x) => x.id === s.bed);
     const li = document.createElement('li');
-    li.innerHTML = `<span class="main"><div class="t1">${label(s.name)}</div>
-      <div class="t2">${b ? T('on bed {n}', { n: project.beds.indexOf(b) + 1 }) + ' \u00b7 ' : ''}${T('at')} ${fmt(b && isCore() ? depthOf(s.dt) : s.dt)} \u00b7 ${T(s.column)}${Number(s.angle) ? ' \u00b7 ' + s.angle + '\u00b0' : ''}</div></span>`;
+    li.innerHTML = `<span class="main"><div class="t1">${escapeHtml(label(s.name))}</div>
+      <div class="t2">${b ? escapeHtml(T('on bed {n}', { n: project.beds.indexOf(b) + 1 })) + ' \u00b7 ' : ''}${escapeHtml(T('at'))} ${fmt(b && isCore() ? depthOf(s.dt) : s.dt)} \u00b7 ${escapeHtml(T(s.column))}${Number(s.angle) ? ' \u00b7 ' + escapeHtml(s.angle) + '\u00b0' : ''}</div></span>`;
     li.addEventListener('click', () => openSymbolForm(s, b || null));
     ol.appendChild(li);
   });
@@ -744,7 +871,7 @@ function renderSamples() {
     const s = project.samples[k];
     const li = document.createElement('li');
     li.innerHTML = `<span class="main"><div class="t1">${escapeHtml(s.id || T('(no label)'))}</div>
-      <div class="t2">${isCore() ? T('depth') + ' ' : ''}${isNA(s.top) ? T('at') + ' ' + fmt(s.dt) : fmt(s.dt) + '–' + fmt(s.top)} ${project.options.unit}</div></span>`;
+      <div class="t2">${isCore() ? escapeHtml(T('depth')) + ' ' : ''}${isNA(s.top) ? escapeHtml(T('at')) + ' ' + fmt(s.dt) : fmt(s.dt) + '–' + fmt(s.top)} ${escapeHtml(project.options.unit)}</div></span>`;
     li.addEventListener('click', () => openSample(k));
     ol.appendChild(li);
   }
@@ -795,7 +922,7 @@ function renderCurves() {
     const u = rows.find((c) => !isNA(c.unit) && c.unit !== '');
     const li = document.createElement('li');
     li.innerHTML = `<span class="main"><div class="t1">${escapeHtml(nm)}${u ? ' (' + escapeHtml(u.unit) + ')' : ''}</div>
-      <div class="t2">${T('{n} values', { n: rows.length })} · ${fmt(Math.min(...d))}–${fmt(Math.max(...d))} ${project.options.unit} · ${fmtV(Math.min(...v))} \u2013 ${fmtV(Math.max(...v))}</div></span>`;
+      <div class="t2">${escapeHtml(T('{n} values', { n: rows.length }))} · ${fmt(Math.min(...d))}–${fmt(Math.max(...d))} ${escapeHtml(project.options.unit)} · ${fmtV(Math.min(...v))} \u2013 ${fmtV(Math.max(...v))}</div></span>`;
     li.addEventListener('click', () => openCurve(nm));
     ol.appendChild(li);
   }
@@ -934,7 +1061,7 @@ function renderStats() {
   });
   const rows = Object.entries(per).sort((a, c) => c[1].t - a[1].t)
     .map(([l, v]) => `<tr><td>${escapeHtml(label(l))}</td><td>${fmt(v.t)}</td><td>${(100 * v.t / tot).toFixed(1)}</td><td>${v.n}</td></tr>`).join('');
-  el.innerHTML = `<p>${T('{n} beds, {tot} {u} in total. Bed thickness: mean {mean}, median {med}, thinnest {min}, thickest {max} {u}.', { n: b.length, tot: fmt(tot), u, mean: fmt(tot / b.length), med: fmt(med), min: fmt(s[0]), max: fmt(s[s.length - 1]) })}
+  el.innerHTML = `<p>${T('{n} beds, {tot} {u} in total. Bed thickness: mean {mean}, median {med}, thinnest {min}, thickest {max} {u}.', { n: b.length, tot: fmt(tot), u: escapeHtml(u), mean: fmt(tot / b.length), med: fmt(med), min: fmt(s[0]), max: fmt(s[s.length - 1]) })}
     ${T('Samples: {a}, data curves: {b}, orientation measurements: {c}, photos: {d}.', { a: project.samples.length, b: curveNames().length, c: project.orientations.length, d: project.photos.length })}</p>
     <table class="stats"><tr><th>${T('Lithology')}</th><th>${escapeHtml(u)}</th><th>%</th><th>${T('beds')}</th></tr>${rows}</table>`;
 }
@@ -969,10 +1096,12 @@ function photoDb() {
   });
 }
 async function photoPut(key, blob) {
+  const buf = await blob.arrayBuffer();
+  const rec = { data: buf, type: blob.type || 'image/jpeg' };
   const db = await photoDb();
   return new Promise((res, rej) => {
     const tx = db.transaction('photos', 'readwrite');
-    tx.objectStore('photos').put(blob, key);
+    tx.objectStore('photos').put(rec, key);
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
   });
@@ -981,7 +1110,11 @@ async function photoGet(key) {
   const db = await photoDb();
   return new Promise((res, rej) => {
     const rq = db.transaction('photos').objectStore('photos').get(key);
-    rq.onsuccess = () => res(rq.result || null);
+    rq.onsuccess = () => {
+      const v = rq.result;
+      if (!v) { res(null); return; }
+      res(v instanceof Blob ? v : new Blob([v.data], { type: v.type || 'image/jpeg' }));
+    };
     rq.onerror = () => rej(rq.error);
   });
 }
@@ -1115,6 +1248,7 @@ function openPhoto(ph, blob, after) {
   cap.addEventListener('input', () => { ph.caption = cap.value; save(); });
   pos.addEventListener('input', () => { ph.pos = Number(pos.value); save(); });
   const close = () => { ov.remove(); if (url) { URL.revokeObjectURL(url); } if (after) { after(); } };
+  ov._close = close;
   ov.querySelector('[data-close]').addEventListener('click', close);
   ov.addEventListener('click', (e) => { if (e.target === ov) { close(); } });
   ov.querySelector('[data-del]').addEventListener('click', async () => {
@@ -1207,8 +1341,10 @@ function openThicknessCalc(b, k) {
     el.addEventListener('input', calc);
   }
   calc();
-  ov.querySelector('[data-close]').addEventListener('click', () => ov.remove());
-  ov.addEventListener('click', (e) => { if (e.target === ov) { ov.remove(); } });
+  const close = () => ov.remove();
+  ov._close = close;
+  ov.querySelector('[data-close]').addEventListener('click', close);
+  ov.addEventListener('click', (e) => { if (e.target === ov) { close(); } });
   use.addEventListener('click', () => {
     const x = calc();
     if (!(t > 0)) { return; }
@@ -1340,7 +1476,7 @@ function renderOrientations() {
     const b = project.beds.find((x) => x.id === o.bed);
     const li = document.createElement('li');
     li.innerHTML = `<span class="main"><div class="t1">${escapeHtml(o.id || '')} · ${escapeHtml(oriLabel(o.kind))} ${oriText(o)}</div>
-      <div class="t2">${b ? T('bed {n}', { n: project.beds.indexOf(b) + 1 }) + ' · ' : ''}${lvlWord().toLowerCase()} ${fmt(shownLevel(o))} ${project.options.unit}${isNA(o.note) ? '' : ' · ' + escapeHtml(o.note)}</div></span>`;
+      <div class="t2">${b ? escapeHtml(T('bed {n}', { n: project.beds.indexOf(b) + 1 })) + ' · ' : ''}${escapeHtml(lvlWord().toLowerCase())} ${fmt(shownLevel(o))} ${escapeHtml(project.options.unit)}${isNA(o.note) ? '' : ' · ' + escapeHtml(o.note)}</div></span>`;
     li.addEventListener('click', () => openOrientation(o));
     ol.appendChild(li);
   }
@@ -1443,6 +1579,7 @@ function openOrientation(o, after) {
   angle('dip', false, 90);
   angle('plunge', false, 90);
   const close = () => { ov.remove(); if (after) { after(); } };
+  ov._close = close;
   ov.querySelector('[data-close]').addEventListener('click', close);
   ov.addEventListener('click', (e) => { if (e.target === ov) { close(); } });
   ov.querySelector('[data-del]').addEventListener('click', () => {
@@ -1671,6 +1808,7 @@ function openCompass({ kind = 'bedding', target = null, bed = null, after = null
     return o;
   };
   const close = () => { stop(); ov.remove(); if (after) { after(); } };
+  ov._close = close;
   useBtn.addEventListener('click', () => { if (store()) { close(); } });
   if (nextBtn) {
     nextBtn.addEventListener('click', () => {
@@ -1729,7 +1867,7 @@ function renderUnits() {
     const u = project.units[k];
     const li = document.createElement('li');
     li.style.marginLeft = (ranks.indexOf(rk(u)) * 14) + 'px';
-    li.innerHTML = `<span class="sw" style="background:${isNA(u.fill) ? '#fff' : u.fill}"></span>
+    li.innerHTML = `<span class="sw" style="background:${escapeHtml(isNA(u.fill) ? '#fff' : u.fill)}"></span>
       <span class="main"><div class="t1">${escapeHtml(u.name || '')}</div>
       <div class="t2">${escapeHtml(T(u.level || ''))} \u00b7 ${fmt(u.base)}\u2013${fmt(u.top)}</div></span>`;
     li.addEventListener('click', () => openUnit(k));
@@ -1766,7 +1904,7 @@ function field(def, obj) {
       el.appendChild(o);
     }
     el.value = isNA(v) ? (def.empty !== undefined ? def.empty : def.options[0]) : v;
-    el.addEventListener('change', () => { obj[def.key] = el.value === '' ? null : el.value; def.onChange && def.onChange(); });
+    el.addEventListener('change', () => { obj[def.key] = el.value === '' ? null : el.value; def.onChange && def.onChange(def.key); });
   } else if (def.type === 'multi') {
     el = document.createElement('div');
     const chips = document.createElement('div');
@@ -1778,12 +1916,12 @@ function field(def, obj) {
       for (const it of items()) {
         const c = document.createElement('span');
         c.className = 'chip';
-        c.innerHTML = `${label(it)}<b>\u00d7</b>`;
+        c.innerHTML = `${escapeHtml(label(it))}<b>\u00d7</b>`;
         c.querySelector('b').addEventListener('click', () => {
           const rest = items().filter((x) => x !== it);
           obj[def.key] = rest.length ? rest.join(', ') : null;
           draw();
-          def.onChange && def.onChange();
+          def.onChange && def.onChange(def.key);
         });
         chips.appendChild(c);
       }
@@ -1805,7 +1943,7 @@ function field(def, obj) {
       obj[def.key] = it.join(', ');
       sel.value = '';
       draw();
-      def.onChange && def.onChange();
+      def.onChange && def.onChange(def.key);
     });
     el.append(sel, chips);
     draw();
@@ -1813,7 +1951,7 @@ function field(def, obj) {
     el = document.createElement('textarea');
     el.rows = 2;
     el.value = isNA(v) ? '' : v;
-    el.addEventListener('input', () => { obj[def.key] = el.value === '' ? null : el.value; def.onChange && def.onChange(); });
+    el.addEventListener('input', () => { obj[def.key] = el.value === '' ? null : el.value; def.onChange && def.onChange(def.key); });
   } else {
     el = document.createElement('input');
     // numbers are typed in a text box: Android number boxes return an empty value
@@ -1833,14 +1971,14 @@ function field(def, obj) {
         const r = parseNum(el.value);
         if (r.ok && r.value !== null) {
           obj[def.key] = clampNum(r.value, def);
-          def.onChange && def.onChange();
+          def.onChange && def.onChange(def.key);
         }
       });
       el.addEventListener('change', () => {
         const r = parseNum(el.value);
         if (r.ok && r.value === null) {
           obj[def.key] = null;
-          def.onChange && def.onChange();
+          def.onChange && def.onChange(def.key);
         } else if (!r.ok) {
           el.value = isNA(obj[def.key]) ? '' : String(obj[def.key]);
         }
@@ -1851,7 +1989,7 @@ function field(def, obj) {
         let x = input.value;
         if (def.type === 'range') { x = x === '' ? null : Number(x); }
         obj[def.key] = x === '' ? null : x;
-        def.onChange && def.onChange();
+        def.onChange && def.onChange(def.key);
       });
     }
     if (def.type === 'range') {
@@ -1871,14 +2009,14 @@ function field(def, obj) {
         const x = clampNum(r.value, def);
         slider.value = x;
         obj[def.key] = x;
-        def.onChange && def.onChange();
+        def.onChange && def.onChange(def.key);
       });
       num.addEventListener('change', () => {
         const r = parseNum(num.value);
         if (r.ok && r.value === null) {
           obj[def.key] = null;
           slider.value = 0;
-          def.onChange && def.onChange();
+          def.onChange && def.onChange(def.key);
         } else {
           num.value = isNA(obj[def.key]) ? '' : String(obj[def.key]);
         }
@@ -1932,14 +2070,21 @@ function openSheet(title, defs, obj, actions, onChange, extra) {
 }
 function closeSheet() {
   $('#sheet').classList.add('hidden');
+  if (dirtyBedSheet) {
+    dirtyBedSheet = false;
+    renderBeds();
+    renderSymbols();
+    renderStats();
+  }
+  flushSave();
 }
 
 function colourBlock(b, k, changed) {
   const box = document.createElement('div');
   box.className = 'colour-block';
   const col = bedColour(b);
-  box.innerHTML = `<div class="colour-current"><span class="sw big" style="background:${col}"></span>
-    <span class="colour-txt"><b>Colour</b> ${col.toUpperCase()}<br><small>${colourSource(b)}</small></span></div>`;
+  box.innerHTML = `<div class="colour-current"><span class="sw big" style="background:${escapeHtml(col)}"></span>
+    <span class="colour-txt"><b>Colour</b> ${escapeHtml(col.toUpperCase())}<br><small>${escapeHtml(colourSource(b))}</small></span></div>`;
   const row = document.createElement('div');
   row.className = 'actions';
   const pick = (start) => openColourPicker({
@@ -2024,10 +2169,22 @@ function openBed(k) {
   const pvc = document.createElement('canvas');
   pv.appendChild(pvc);
   let cb = null;
-  const changed = () => {
-    normalise(project); save(); renderBeds(); renderSymbols(); drawBedPreview(pvc, k);
-    // the colour shown follows a change of lithology
-    if (cb && cb.isConnected) { const nc = colourBlock(b, k, changed); cb.replaceWith(nc); cb = nc; }
+  let lastColKey = b.lithology + '|' + (b.fill || '');
+  const changed = (changedKey) => {
+    normalise(project);
+    save();
+    dirtyBedSheet = true;
+    if (changedKey !== 'description' && changedKey !== 'dip' && changedKey !== 'dip_dir') {
+      drawBedPreview(pvc, k);
+    }
+    // the colour shown follows a change of lithology or custom fill
+    const colKey = b.lithology + '|' + (b.fill || '');
+    if (colKey !== lastColKey && cb && cb.isConnected) {
+      lastColKey = colKey;
+      const nc = colourBlock(b, k, changed);
+      cb.replaceWith(nc);
+      cb = nc;
+    }
   };
   const isFault = b.contact === 'fault';
   const defs = [
@@ -2037,7 +2194,7 @@ function openBed(k) {
     { key: 'grain_top', label: 'Grain size (top)', type: 'select', options: [['', 'same as base']].concat(choices.grains), empty: '' },
     { key: 'contact', label: 'Base contact', type: 'select', options: choices.contacts,
       // the fault settings appear when the contact becomes a fault
-      onChange: () => { if ((b.contact === 'fault') !== isFault) { setTimeout(() => openBed(k), 0); } } },
+      onChange: (key) => { changed(key); if ((b.contact === 'fault') !== isFault) { setTimeout(() => openBed(k), 0); } } },
     ...(isFault ? [
       { key: 'fault_angle', label: 'Fault dip (\u00b0, + rising to the right)', type: 'range', step: 5, min: -80, max: 80, full: true },
       { key: 'fault_sense', label: 'Fault movement', type: 'select', options: [['normal', 'normal (hanging wall down)'], ['reverse', 'reverse (hanging wall up)']], empty: 'normal', full: true }
@@ -2073,14 +2230,15 @@ function openBed(k) {
         project.symbols = project.symbols.filter((s) => s.bed !== b.id);
         project.beds.splice(k, 1);
         selBed = -1;
-        changed();
+        changed('delete');
         closeSheet();
       }
     }, 'danger']
-  ], () => { changed(); }, { before: [pv, (cb = colourBlock(b, k, changed))], after, help: 'bed' });
+  ], (key) => { changed(key); }, { before: [pv, (cb = colourBlock(b, k, changed))], after, help: 'bed' });
   drawBedPreview(pvc, k);
 }
 function insertBed(at, from, copy, open = true) {
+  dirtyBedSheet = false;
   const src = project.beds[from] || project.beds[at] || {};
   const nb = copy ? Object.assign({}, src) : { thickness: 0.5, lithology: src.lithology || 'sandstone', grain: src.grain || 'm' };
   nb.id = newBedId(project);
@@ -2103,6 +2261,7 @@ function insertBed(at, from, copy, open = true) {
 function moveBed(k, d, open = true) {
   const j = k + d;
   if (j < 0 || j >= project.beds.length) { return; }
+  dirtyBedSheet = false;
   const t = project.beds[k];
   project.beds[k] = project.beds[j];
   project.beds[j] = t;
@@ -2116,6 +2275,7 @@ function moveBed(k, d, open = true) {
 }
 // Repeat beds from..to (indices, bottom to top) on top of them, e.g. an alternation
 function repeatBeds(from, to, open = true) {
+  dirtyBedSheet = false;
   const copies = [];
   for (let k = from; k <= to; k++) {
     const src = project.beds[k];
@@ -2244,6 +2404,7 @@ function openSymbolForm(s, bed, isNew) {
   const cancel = document.createElement('button');
   cancel.textContent = 'Cancel';
   cancel.addEventListener('click', () => ov.remove());
+  ov._close = () => ov.remove();
   act.append(ok, cancel);
   if (!isNew) {
     const del = document.createElement('button');
@@ -2293,18 +2454,21 @@ function openUnit(k) {
   ], u, [['Delete', () => { project.units.splice(k, 1); changed(); closeSheet(); }, 'danger']], changed, { help: 'units' });
 }
 
-// About and donation ####
-const APP_VERSION = '1.8.0';
-const DONATE_URL = 'https://paypal.me/stratigraphy1';
-// The Google Play build has no external donation link (Play payments policy).
-const DONATIONS = !(window.AndroidBridge && window.AndroidBridge.donationsEnabled && !window.AndroidBridge.donationsEnabled());
-const DONATE_HTML = DONATIONS
-  ? `<p><b>Strativis is free.</b> No adverts, no account, no data leaves your phone.
-      If it helps your fieldwork or your publications, you can support its development with a donation.</p>
-    <a class="donate" href="${DONATE_URL}">\u2665 Donate with PayPal</a>
-    <p class="hint">paypal.me/stratigraphy1</p>`
-  : `<p><b>Strativis is free.</b> No adverts, no account, no data leaves your phone.</p>`;
+// About, rating and feedback ####
+const APP_VERSION = '1.8.3';
+const PLAY_URL = (window.AndroidBridge ? 'market://details?id=sedimentary.logs' : 'https://play.google.com/store/apps/details?id=sedimentary.logs');
+const FEEDBACK_URL = 'mailto:strativisuals@gmail.com?subject=' + encodeURIComponent('Strativis ' + APP_VERSION + ' feedback');
+function aboutSupportHtml() {
+  const rateBtn = PLAY_STORE
+    ? `<a class="act-pill rate" href="${PLAY_URL}">\u2605 ${escapeHtml(T('Rate on Google Play'))}</a>`
+    : '';
+  const fbBtn = `<a class="act-pill" href="${FEEDBACK_URL}">\u2709 ${escapeHtml(T('Send feedback'))}</a>`;
+  return `${editionSupportBlock()}<div class="about-actions">${rateBtn}${fbBtn}</div>`;
+}
 function openAbout() {
+  const repoRef = PLAY_STORE
+    ? 'github.com/stratigraphy/strativis-android'
+    : '<a href="https://github.com/stratigraphy/strativis-android">github.com/stratigraphy/strativis-android</a>';
   const ov = document.createElement('div');
   ov.className = 'sheet picker';
   ov.innerHTML = `<div class="sheet-body about">
@@ -2312,29 +2476,143 @@ function openAbout() {
       <button class="small" data-close>Close</button></div>
     <div class="about-head"><img src="icon.png" alt="" width="64" height="64">
       <div><b>Strativis</b> ${APP_VERSION}<br><span class="hint">Sedimentary logs, from the field to publication</span></div></div>
-    ${DONATE_HTML}
+    ${aboutSupportHtml()}
     <h3>Author</h3>
     <p>Dr Michiel Arts<br>Sedimentary Petrology, Department of Geology<br>Universit\u00e9 de Li\u00e8ge (ULi\u00e8ge), Belgium</p>
-    <h3>Credits</h3>
-    <p class="small-txt">Symbols, patterns and colours follow the usual sedimentological logging conventions, as compiled for example
-      in the Sedimentology Utrecht logging legend and in Nichols (2009, <i>Sedimentology and Stratigraphy</i>) and other textbooks. Drawing engine: the R packages lithoglyph and Strativis, built on StratigrapheR
-      (Wouters, Da Silva, Boulvain &amp; Devleeschouwer 2021, <i>The R Journal</i> 13(2): 153\u2013178), ported to JavaScript so the app runs offline without R.</p>
-    <p class="small-txt">Licence: GPL-3. When you publish a log made with Strativis, please cite Strativis and StratigrapheR.</p>
+    <h3>Scientific conventions &amp; references</h3>
+    <ul class="ref-list">
+      <li><b>Graphic logging legend &amp; column layout:</b> Sedimentology Division, Dept. of Earth Sciences, Utrecht University, <i>Legend for Logging and Description of Sedimentary Sequences</i> (\u201cSedimentology Utrecht\u201d logging manual, Columns I\u2013XI); Nichols (2009, <i>Sedimentology and Stratigraphy</i>, 2nd ed., Wiley-Blackwell); Tucker (2011, <i>Sedimentary Rocks in the Field</i>, 4th ed., Wiley-Blackwell).</li>
+      <li><b>Grain-size, texture &amp; facies scales:</b> Udden (1914), Wentworth (1922) and Krumbein (1934, &phi; scale) for clastic grain sizes; Dunham (1962) and Embry &amp; Klovan (1971) for carbonate depositional textures; Bouma (1962) for turbidite divisions (T<sub>a</sub>\u2013T<sub>e</sub>); Martinsson (1965, 1970) for trace-fossil toponomy (epichnia, endichnia, hypichnia, exichnia).</li>
+      <li><b>Colours, projections &amp; field geometry:</b> GSA <i>Rock-Color Chart</i> (Goddard et al. 1948; rev. 1991, Munsell &amp; CIE 1976 <i>L*a*b*</i> matching); IUGS <i>International Stratigraphic Guide</i> (Salvador 1994); Schmidt (1925) equal-area stereonet; Fisher (1993) and Mardia &amp; Jupp (2000) directional vector statistics; Compton (1985) and Ragan (2009) true stratigraphic thickness.</li>
+      <li><b>Drawing engine &amp; R ecosystem:</b> JavaScript port of the R packages <i>lithoglyph</i> and <i>Strativis</i> (Arts, in development, ULi\u00e8ge; ${repoRef}), built on the CRAN package <i>StratigrapheR</i> (Wouters, Da Silva, Boulvain &amp; Devleeschouwer 2021, <i>The R Journal</i> 13(2): 153\u2013178), with direct export bridges for the CRAN packages <i>WaverideR</i> (Arts 2023; Arts et al. 2024, <i>Front. Earth Sci.</i> 12: 1357751), <i>astrochron</i> (Meyers 2014) and <i>DecomposeR</i> (Wouters et al. 2022, <i>Earth-Sci. Rev.</i> 225: 103894).</li>
+    </ul>
+    <p class="small-txt"><button class="linkbtn" data-full-refs>Full bibliography in Manual &rarr;</button></p>
+    <p class="small-txt">Licence: GPL-3. When you publish a log or dataset made with Strativis, please cite the Strativis software (Arts, in development; github.com/stratigraphy/strativis-android), StratigrapheR (Wouters et al. 2021) and the relevant methodological references.</p>
   </div>`;
-  ov.querySelector('[data-close]').addEventListener('click', () => ov.remove());
-  ov.addEventListener('click', (e) => { if (e.target === ov) { ov.remove(); } });
+  const close = () => ov.remove();
+  ov._close = close;
+  ov.querySelector('[data-close]').addEventListener('click', close);
+  const fullRefs = ov.querySelector('[data-full-refs]');
+  if (fullRefs) { fullRefs.addEventListener('click', () => { close(); openHelp('about', () => openTour(0)); }); }
+  ov.addEventListener('click', (e) => { if (e.target === ov) { close(); } });
   document.body.appendChild(ov);
+}
+
+// Interactive 5-step quick tour (shown once on first launch, reopenable anytime) ####
+const TOUR_STEPS = [
+  {
+    tab: 'section', sel: '#tab-section .card',
+    title: 'Welcome to Strativis',
+    text: 'Create and manage sedimentary logs 100% offline. Fill in section metadata or tap "Get GPS position" to record coordinates in the field.'
+  },
+  {
+    tab: 'beds', sel: '#tab-beds .row-head',
+    title: 'Add and arrange beds',
+    text: 'Tap any bed to edit its lithology, grain size, contacts, structures, fossils and outcrop photos. Drag \u2261 to reorder beds or tap \u29c9 to duplicate alternations.'
+  },
+  {
+    tab: 'symbols', sel: '#ori-measure',
+    title: 'Samples, curves & compass',
+    text: 'Add symbols, sample intervals and proxy curves (CSV), or tap "Measure" to use your phone as a geological compass-clinometer with stereonet and rose plots.'
+  },
+  {
+    tab: 'layout', sel: '#tab-layout .grid',
+    title: 'Publication layout & core logs',
+    text: 'Choose siliciclastic or Dunham carbonate scale, vertical scale, page size, custom lithology colours, magnetic declination, or downward depth for borehole cores.'
+  },
+  {
+    tab: 'preview', sel: '.bar',
+    title: 'Vector PDF, R export & backup',
+    text: 'Check the sharp vector preview, tap PDF to save a print-ready figure, or open \u22ee to export a ZIP with CSVs, photos and R scripts \u2014 and reopen that ZIP anytime as a full backup.'
+  }
+];
+function openTour(startStep = 0) {
+  const prev = document.querySelector('.tour-ov');
+  if (prev) { prev.remove(); }
+  try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* ignore */ }
+  let idx = Math.max(0, Math.min(TOUR_STEPS.length - 1, Number(startStep) || 0));
+  const ov = document.createElement('div');
+  ov.className = 'tour-ov';
+  ov.setAttribute('data-no-i18n', '');
+  const ring = document.createElement('div');
+  ring.className = 'tour-ring';
+  const card = document.createElement('div');
+  card.className = 'tour-card';
+  ov.append(ring, card);
+  const place = () => {
+    const st = TOUR_STEPS[idx];
+    const target = document.querySelector(st.sel);
+    const pad = 6;
+    let r = target ? target.getBoundingClientRect() : null;
+    if (!r || r.width === 0 || r.height === 0) {
+      r = { left: 16, top: 64, width: window.innerWidth - 32, height: 64, bottom: 128 };
+    }
+    const h = Math.min(r.height, Math.round(window.innerHeight * 0.42));
+    ring.style.left = Math.max(4, r.left - pad) + 'px';
+    ring.style.top = Math.max(4, r.top - pad) + 'px';
+    ring.style.width = Math.min(window.innerWidth - 8, r.width + pad * 2) + 'px';
+    ring.style.height = (h + pad * 2) + 'px';
+    const roomBelow = window.innerHeight - (r.top + h + pad);
+    if (roomBelow >= 220 || r.top < 200) {
+      card.style.top = Math.min(window.innerHeight - 210, Math.max(60, r.top + h + pad + 12)) + 'px';
+      card.style.bottom = 'auto';
+    } else {
+      card.style.top = 'auto';
+      card.style.bottom = Math.max(72, window.innerHeight - r.top + pad + 12) + 'px';
+    }
+  };
+  const render = () => {
+    const st = TOUR_STEPS[idx];
+    showTab(st.tab);
+    const mainEl = document.querySelector('main');
+    if (mainEl) { mainEl.scrollTop = 0; }
+    const dots = TOUR_STEPS.map((_, k) => `<i class="${k === idx ? 'on' : ''}"></i>`).join('');
+    const isLast = idx === TOUR_STEPS.length - 1;
+    card.innerHTML = `<div class="tour-top"><span class="tour-step">${escapeHtml(T('Step {k} / {n}', { k: idx + 1, n: TOUR_STEPS.length }))}</span>
+      <span class="spacer"></span><span class="tour-dots">${dots}</span></div>
+      <h3>${escapeHtml(T(st.title))}</h3>
+      <p>${escapeHtml(T(st.text))}</p>
+      <div class="tour-btns">
+        <button class="small" data-skip>${escapeHtml(T('Skip'))}</button>
+        <span class="spacer"></span>
+        ${idx > 0 ? `<button class="small" data-prev>${escapeHtml(T('Back'))}</button>` : ''}
+        <button class="small accent" data-next>${escapeHtml(T(isLast ? 'Done' : 'Next'))}</button>
+      </div>`;
+    requestAnimationFrame(place);
+  };
+  const onResize = () => { if (ov.isConnected) { place(); } };
+  window.addEventListener('resize', onResize);
+  const close = () => {
+    window.removeEventListener('resize', onResize);
+    ov.remove();
+    showTab('section');
+  };
+  ov._close = close;
+  ov.addEventListener('click', (e) => {
+    if (e.target.closest('[data-skip]')) { close(); return; }
+    if (e.target.closest('[data-prev]')) { if (idx > 0) { idx--; render(); } return; }
+    if (e.target.closest('[data-next]')) {
+      if (idx < TOUR_STEPS.length - 1) { idx++; render(); } else { close(); }
+    }
+  });
+  document.body.appendChild(ov);
+  render();
 }
 
 // Navigation and menu ####
 function showTab(name) {
   for (const b of $$('.tabs button')) { b.classList.toggle('on', b.dataset.tab === name); }
   for (const s of $$('.tab')) { s.classList.toggle('hidden', s.id !== 'tab-' + name); }
+  if (name === 'beds') {
+    thumbJobs = $$('#bed-list li.bed').map((li) => [Number(li.dataset.k), li.querySelector('canvas.mini')]);
+    drawThumbs();
+  }
   if (name === 'preview') { fitPreviewBox(); if (dirtyPreview) { renderPreview(); } }
 }
 // Language of the app ####
 function setLanguage(l) {
   if (l === getLang()) { return; }
+  flushSave();
   saveLang(l);
   location.reload();
 }
@@ -2355,7 +2633,8 @@ function openLanguage() {
   ov.innerHTML = `<div class="sheet-body"><div class="row-head"><h2>${T('Language')}</h2><span class="spacer"></span>
     <button class="small" data-close>${T('Close')}</button></div>
     <div class="lang-list" data-no-i18n>${LANGS.map(([k, n]) => `<button data-l="${k}" class="${k === getLang() ? 'accent' : ''}">${n}</button>`).join('')}</div>
-    <p class="hint">${T('The PDF, the exports and the project files stay in English, the language of most publications.')}</p></div>`;
+    <p class="hint">${T('The PDF and its preview use the chosen language; the exports and the project files stay in English.')}</p></div>`;
+  ov._close = () => ov.remove();
   ov.addEventListener('click', (e) => {
     const b = e.target.closest('[data-l]');
     if (b) { setLanguage(b.dataset.l); return; }
@@ -2393,17 +2672,80 @@ async function menuAction(act) {
     const ex = await (await fetch('example.strata.json')).json();
     addSection(ex);
     toast('Example added as a new section');
+  } else if (act === 'tour') {
+    openTour(0);
   } else if (act === 'manual') {
-    openHelp('start');
-  } else if (act === 'about' || act === 'donate') {
+    openHelp('start', () => openTour(0));
+  } else if (act === 'rate') {
+    openExternalLink(PLAY_URL);
+  } else if (act === 'feedback') {
+    openExternalLink(FEEDBACK_URL);
+  } else if (act === 'about' || act === 'support') {
     openAbout();
   }
 }
+function openExternalLink(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  if (/^https?:/i.test(url)) { a.target = '_blank'; a.rel = 'noopener'; }
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+async function importProjectOrZip(f) {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const isZip = /\.zip$/i.test(f.name || '') ||
+    (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05));
+  if (!isZip) {
+    const p = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    if (p.format !== 'Strativis') { throw new Error(T('not a Strativis project')); }
+    addSection(p);
+    toast(T('Opened {x}', { x: f.name }));
+    return;
+  }
+  const entries = await readZip(bytes);
+  const dec = new TextDecoder('utf-8');
+  let nPhotos = 0;
+  for (const e of entries) {
+    const m = /(?:^|\/)photos\/([^/]+)$/i.exec(e.name);
+    if (m && e.data.length > 0) {
+      const fn = m[1];
+      const mime = /\.png$/i.test(fn) ? 'image/png' : (/\.webp$/i.test(fn) ? 'image/webp' : 'image/jpeg');
+      await photoPut(fn, new Blob([e.data], { type: mime }));
+      nPhotos++;
+    }
+  }
+  const projects = [];
+  for (const e of entries) {
+    if (!/\.json$/i.test(e.name)) { continue; }
+    try {
+      const p = JSON.parse(dec.decode(e.data));
+      if (p && p.format === 'Strativis') { projects.push(p); }
+    } catch (err) { /* ignore non-project JSON */ }
+  }
+  if (!projects.length) {
+    throw new Error(T('no Strativis section (.strata.json) found in ZIP'));
+  }
+  for (let i = 0; i < projects.length; i++) {
+    addSection(projects[i], i === projects.length - 1);
+  }
+  flushSave();
+  toast(nPhotos > 0
+    ? T('Restored {n} section(s) and {p} photo(s)', { n: projects.length, p: nPhotos })
+    : T('Restored {n} section(s)', { n: projects.length }));
+}
 function wire() {
-  if (!DONATIONS) {
-    const d = document.querySelector('#menu [data-act="donate"]');
-    if (d) { d.remove(); }
-    $('#about-link').textContent = 'About';
+  if (!PLAY_STORE) {
+    const r = document.querySelector('#menu [data-act="rate"]');
+    if (r) { r.remove(); }
+    if (SUPPORT_MENU_TEXT) {
+      const ab = document.querySelector('#menu [data-act="about"]');
+      const sb = document.createElement('button');
+      sb.dataset.act = 'support';
+      sb.textContent = SUPPORT_MENU_TEXT;
+      if (ab && ab.parentNode) { ab.parentNode.insertBefore(sb, ab); }
+    }
+    if (ABOUT_FOOT_TEXT) { $('#about-link').textContent = ABOUT_FOOT_TEXT; }
   }
   for (const b of $$('.tabs button')) { b.addEventListener('click', () => showTab(b.dataset.tab)); }
   $('#btn-menu').addEventListener('click', () => $('#menu').classList.toggle('hidden'));
@@ -2412,7 +2754,7 @@ function wire() {
   // ? buttons: the chapter of the manual about this screen
   document.addEventListener('click', (e) => {
     const h = e.target.closest('button[data-help]');
-    if (h) { e.preventDefault(); openHelp(h.dataset.help); }
+    if (h) { e.preventDefault(); openHelp(h.dataset.help, () => openTour(0)); }
   });
   $('#sheet-close').addEventListener('click', closeSheet);
   $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { closeSheet(); } });
@@ -2466,17 +2808,21 @@ function wire() {
     openUnit(project.units.length - 1);
   });
   $('#file-open').addEventListener('change', async (e) => {
-    for (const f of Array.from(e.target.files)) {
-      try {
-        const p = JSON.parse(await f.text());
-        if (p.format !== 'Strativis') { throw new Error(T('not a Strativis project')); }
-        addSection(p);
-        toast(T('Opened {x}', { x: f.name }));
-      } catch (err) {
-        toast(T('Could not open {f}', { f: f.name }) + ': ' + err.message, 5000);
-      }
-    }
+    const files = Array.from(e.target.files);
     e.target.value = '';
+    if (!files.length) { return; }
+    busy(true, 'Opening\u2026');
+    try {
+      for (const f of files) {
+        try {
+          await importProjectOrZip(f);
+        } catch (err) {
+          toast(T('Could not open {f}', { f: f.name }) + ': ' + (err.message || err), 5000);
+        }
+      }
+    } finally {
+      busy(false);
+    }
   });
   $('#pv-prev').addEventListener('click', () => { pvPage = Math.max(1, pvPage - 1); renderPreview(); });
   $('#pv-next').addEventListener('click', () => { pvPage = Math.min(pvPages, pvPage + 1); renderPreview(); });
@@ -2588,10 +2934,13 @@ function resizeCanvas() {
 
 // Start ####
 async function loadWorkspace() {
-  try { ws = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { ws = null; }
+  let raw = null;
+  try { raw = localStorage.getItem(STORE_KEY); ws = JSON.parse(raw || 'null'); } catch (e) { ws = null; }
   if (!ws || !Array.isArray(ws.sections) || ws.sections.length === 0) {
     let first = null;
-    try { first = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) { first = null; }
+    let oldRaw = null;
+    try { oldRaw = localStorage.getItem(OLD_KEY); first = JSON.parse(oldRaw || 'null'); } catch (e) { first = null; }
+    if (!raw && !oldRaw) { isFirstLaunch = true; }
     if (!first || first.format !== 'Strativis') {
       first = await (await fetch('example.strata.json')).json();
     }
@@ -2611,21 +2960,45 @@ async function main() {
   bindForms();
   await loadWorkspace();
   try {
+    setupPdfText();
     await startEngine();
   } catch (e) {
     busy(true, T('Strativis could not start') + ': ' + (e.message || e));
     return;
   }
   renderAll();
-  window.Strativis = { renderPreview, exportPDF, exportZip, getProject: () => project, getWorkspace: () => ws, showTab };
-  // Android back button: close the open dialog or menu, else go back to the first tab
+  const extShowTab = (name) => {
+    const tov = document.querySelector('.tour-ov');
+    if (tov) { if (typeof tov._close === 'function') { tov._close(); } else { tov.remove(); } }
+    showTab(name);
+  };
+  window.Strativis = {
+    renderPreview, exportPDF, exportZip, getProject: () => project, getWorkspace: () => ws,
+    showTab: extShowTab, openTour, openHelp: (id) => openHelp(id, () => openTour(0)), openAbout
+  };
+  // Android back button: close the topmost open tour, dialog or menu, else go back to the first tab
   window.StrativisBack = () => {
-    const pk = document.querySelector('.sheet.picker');
-    if (pk) { pk.remove(); return true; }
+    const tov = document.querySelector('.tour-ov');
+    if (tov) { if (typeof tov._close === 'function') { tov._close(); } else { tov.remove(); } return true; }
+    const pks = document.querySelectorAll('.sheet.picker');
+    if (pks.length) {
+      const pk = pks[pks.length - 1];
+      if (typeof pk._close === 'function') { pk._close(); } else { pk.remove(); }
+      return true;
+    }
     if (!$('#sheet').classList.contains('hidden')) { closeSheet(); return true; }
     if (!$('#menu').classList.contains('hidden')) { $('#menu').classList.add('hidden'); return true; }
     if ($('#tab-section').classList.contains('hidden')) { showTab('section'); return true; }
     return false;
   };
+  let seenTour = false;
+  try { seenTour = !!localStorage.getItem(TOUR_KEY); } catch (e) { seenTour = true; }
+  if (isFirstLaunch && !seenTour && !navigator.webdriver) {
+    setTimeout(() => {
+      if (!document.querySelector('.sheet:not(.hidden)') && !document.querySelector('.tour-ov')) {
+        openTour(0);
+      }
+    }, 350);
+  }
 }
 main();

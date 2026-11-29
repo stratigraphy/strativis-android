@@ -107,8 +107,43 @@ export function winAnsiCodes(s) {
   return out;
 }
 
+// Text hooks (app extra, not in R) ####
+// tr(label): the label in the reader's language (default: unchanged).
+// measure(label, size, font): width in points of a label that WinAnsi cannot
+// encode; raster(label, size, font): that label as an alpha image (see
+// PdfBackend.text). Without hooks the device behaves exactly as R's pdf().
+let hooks = { tr: null, measure: null, raster: null };
+
+/** Sets (or, with no argument, clears) the text hooks. */
+export function setTextHooks(h = {}) {
+  hooks = { tr: h.tr || null, measure: h.measure || null, raster: h.raster || null };
+}
+
+/** TRUE when labels are translated (tr hook set). */
+export function textTranslated() { return hooks.tr !== null; }
+
+/** A label translated by the tr hook (unchanged without it). */
+export function trLabel(s) {
+  if (!hooks.tr || s === null || s === undefined) { return s; }
+  const t = hooks.tr(String(s));
+  return t === undefined || t === null ? s : t;
+}
+
+/** TRUE when every character of the label has a WinAnsi code. */
+export function isWinAnsi(s) {
+  for (const ch of cleanLabel(s)) {
+    const u = ch.codePointAt(0);
+    if (!(u < 0x80 || (u >= 0xA0 && u <= 0xFF) || u in WIN_EXTRA)) { return false; }
+  }
+  return true;
+}
+
+// label drawn with the hooks (outside WinAnsi, with measure and raster hooks)
+const hooked = (s) => hooks.measure !== null && !isWinAnsi(s);
+
 /** Width of a one-line string in points, Helvetica `font` (1-4) at `size` points. */
 export function textWidthPt(s, size, font = 1) {
+  if (hooked(s)) { return hooks.measure(cleanLabel(s), size, font || 1); }
   const w = HELV_WIDTHS[(font || 1) - 1] || HELV_WIDTHS[0];
   let t = 0;
   for (const c of winAnsiCodes(s)) { t += w[c]; }
@@ -117,6 +152,7 @@ export function textWidthPt(s, size, font = 1) {
 
 /** Highest ascent and lowest descent (points) of the glyphs of a one-line string. */
 export function inkExtentPt(s, size, font = 1) {
+  if (hooked(s)) { return [0.72 * size, -0.2 * size]; }
   const A = HELV_ASCENT[(font || 1) - 1] || HELV_ASCENT[0];
   const D = HELV_DESCENT[(font || 1) - 1] || HELV_DESCENT[0];
   let a = 0, d = 0;
@@ -530,6 +566,7 @@ export class PdfBackend {
 
   text(x, y, s, o) {
     if (!o.col) { return; }
+    if (hooked(s) && hooks.raster) { this._imageText(x, y, s, o); return; }
     const codes = winAnsiCodes(s);
     const w = textWidthPt(s, o.size, o.font) / 72;
     const a = (o.rot || 0) * Math.PI / 180;
@@ -542,6 +579,29 @@ export class PdfBackend {
     t += `${pdfNum(c.r / 255)} ${pdfNum(c.g / 255)} ${pdfNum(c.b / 255)} rg BT /F${o.font || 1} ${pdfNum(o.size)} Tf `;
     t += `${pdfNum(ca)} ${pdfNum(sa)} ${pdfNum(-sa)} ${pdfNum(ca)} ${pdfNum(tx * 72)} ${pdfNum(ty * 72)} Tm `;
     t += pdfString(codes) + ' Tj ET Q';
+    this._op(t);
+  }
+
+  // a label WinAnsi cannot encode: drawn by the raster hook (any script,
+  // shaped by the browser) as an image in the text colour with the label as
+  // soft mask, at the label's place and width
+  _imageText(x, y, s, o) {
+    const label = cleanLabel(s);
+    const r = hooks.raster(label, o.size, o.font || 1);
+    if (!r || !r.width || !r.height) { return; }
+    const w = textWidthPt(s, o.size, o.font) / 72;
+    const a = (o.rot || 0) * Math.PI / 180;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const dx = -o.hadj * w, dy = -o.vadj * CAP_HEIGHT * o.size / 72;
+    const tx = x + dx * ca - dy * sa, ty = y + dx * sa + dy * ca;
+    const c = o.col;
+    if (!this.images) { this.images = []; }
+    const name = 'Im' + (this.images.length + 1);
+    this.images.push({ name, rgb: [c.r, c.g, c.b], width: r.width, height: r.height, alpha: r.alpha });
+    // image box in points: r.left/r.descent/r.wPt/r.hPt relative to the text origin
+    let t = this._begin() + this._gs(c.a, 'ca');
+    t += `${pdfNum(ca)} ${pdfNum(sa)} ${pdfNum(-sa)} ${pdfNum(ca)} ${pdfNum(tx * 72)} ${pdfNum(ty * 72)} cm `;
+    t += `${pdfNum(r.wPt)} 0 0 ${pdfNum(r.hPt)} ${pdfNum(r.left)} ${pdfNum(-r.descent)} cm /${name} Do Q`;
     this._op(t);
   }
 
@@ -562,7 +622,16 @@ export class PdfBackend {
       const stream = new Blob([latin1(s)]).stream().pipeThrough(cs);
       parts.push({ bytes: new Uint8Array(await new Response(stream).arrayBuffer()), flate: true });
     }
-    return this._assemble(parts);
+    const masks = [];
+    for (const im of this.images || []) {
+      if (typeof CompressionStream === 'undefined') {
+        masks.push({ bytes: im.alpha, flate: false });
+        continue;
+      }
+      const stream = new Blob([im.alpha]).stream().pipeThrough(new CompressionStream('deflate'));
+      masks.push({ bytes: new Uint8Array(await new Response(stream).arrayBuffer()), flate: true });
+    }
+    return this._assemble(parts, masks);
   }
 
   _contents() {
@@ -570,7 +639,7 @@ export class PdfBackend {
     return this.pages.map((ops) => ops.join('\n'));
   }
 
-  _assemble(streams) {
+  _assemble(streams, masks = null) {
     const objs = [];
     const add = (s) => { objs.push(s); return objs.length; };
     const catalog = add(null);
@@ -582,7 +651,15 @@ export class PdfBackend {
       const id = add(`<< /Type /ExtGState /${g.kind} ${pdfNum(g.alpha)} >>`);
       gsDict += `/${g.name} ${id} 0 R `;
     }
-    const res = add(`<< /Font << ${fontIds.map((id, k) => `/F${k + 1} ${id} 0 R`).join(' ')} >> /ExtGState << ${gsDict}>> >>`);
+    let xoDict = '';
+    (this.images || []).forEach((im, k) => {
+      const m = masks ? masks[k] : { bytes: im.alpha, flate: false };
+      const sm = add({ dict: `<< /Type /XObject /Subtype /Image /Width ${im.width} /Height ${im.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${m.bytes.length}${m.flate ? ' /Filter /FlateDecode' : ''} >>`, bytes: m.bytes });
+      const px = latin1(String.fromCharCode(im.rgb[0], im.rgb[1], im.rgb[2]));
+      const id = add({ dict: `<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask ${sm} 0 R /Length 3 >>`, bytes: px });
+      xoDict += `/${im.name} ${id} 0 R `;
+    });
+    const res = add(`<< /Font << ${fontIds.map((id, k) => `/F${k + 1} ${id} 0 R`).join(' ')} >> /ExtGState << ${gsDict}>>${xoDict ? ` /XObject << ${xoDict}>>` : ''} >>`);
     const kids = [];
     for (const st of streams) {
       const cid = add({ dict: `<< /Length ${st.bytes.length}${st.flate ? ' /Filter /FlateDecode' : ''} >>`, bytes: st.bytes });
@@ -591,7 +668,7 @@ export class PdfBackend {
     }
     objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
     objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;
-    const title = this.info.title ? pdfString(winAnsiCodes(this.info.title)) : '(Strativis log)';
+    const title = !this.info.title ? '(Strativis log)' : isWinAnsi(this.info.title) ? pdfString(winAnsiCodes(this.info.title)) : utf16Hex(this.info.title);
     const infoId = add(`<< /Title ${title} /Producer (Strativis) /Creator (Strativis) >>`);
     const chunks = [];
     let len = 0;
@@ -619,6 +696,13 @@ export class PdfBackend {
     for (const c of chunks) { out.set(c, pos); pos += c.length; }
     return out;
   }
+}
+
+// PDF text string in UTF-16BE (hex, with byte order mark)
+function utf16Hex(s) {
+  let h = '<FEFF';
+  for (let k = 0; k < s.length; k++) { h += s.charCodeAt(k).toString(16).toUpperCase().padStart(4, '0'); }
+  return h + '>';
 }
 
 // string of byte values (all < 256) -> Uint8Array
@@ -857,7 +941,7 @@ export function text(x, y, labels, o = {}) {
   x = asArr(x); y = asArr(y); labels = asArr(labels);
   const n = Math.max(x.length, y.length, labels.length);
   if (n === 0 || x.length === 0 || y.length === 0 || labels.length === 0) { return; }
-  const X = rep(x, n), Y = rep(y, n), L = rep(labels, n);
+  const X = rep(x, n), Y = rep(y, n), L = rep(labels, n).map(trLabel);
   const cex = rep(o.cex ?? 1, n), col = rep(o.col ?? 'black', n), font = rep(o.font ?? 1, n);
   const srt = rep(o.srt ?? 0, n);
   let adj = o.adj ?? 0.5;
@@ -895,7 +979,7 @@ export function text(x, y, labels, o = {}) {
 export function strwidth(s, o = {}) {
   const size = Math.floor((dev ? dev.ps * dev.cex : 12) * (o.cex ?? 1) + 0.5);
   let w = 0;
-  for (const line of String(s).split('\n')) { w = Math.max(w, textWidthPt(line, size, o.font ?? 1)); }
+  for (const line of String(trLabel(s)).split('\n')) { w = Math.max(w, textWidthPt(line, size, o.font ?? 1)); }
   const inches = w / 72;
   return o.units === 'inches' ? inches : inches * upi()[0];
 }
@@ -903,7 +987,7 @@ export function strwidth(s, o = {}) {
 /** strheight(s, cex, units = "user" | "inches"): R uses the height of "M" plus extra lines. */
 export function strheight(s, o = {}) {
   const size = Math.floor(dev.ps * (o.cex ?? 1) * dev.cex + 0.5);
-  const nl = String(s).split('\n').length;
+  const nl = String(trLabel(s)).split("\n").length;
   const inches = (CAP_HEIGHT * size + (nl - 1) * LINE_HEIGHT * size) / 72;
   return o.units === 'inches' ? inches : inches * upi()[1];
 }

@@ -34,6 +34,6 @@ Terhubung dengan R
 - Simpan dan buka proyek (.strata.json) dan ekspor lapisan sebagai CSV.
 
 Privat dan gratis
-- Tanpa akun, tanpa iklan, tanpa pelacakan. Data Anda tetap di ponsel Anda. GPS hanya digunakan saat Anda mengetuk "Ambil posisi GPS". Jika Strativis membantu pekerjaan Anda, Anda dapat mendukungnya dengan donasi (halaman Tentang).
+- Tanpa akun, tanpa iklan, tanpa pelacakan. Data Anda tetap di ponsel Anda. GPS hanya digunakan saat Anda mengetuk "Ambil posisi GPS".
 
 Strativis dikembangkan oleh Dr Michiel Arts (Petrologi Sedimen, Departemen Geologi, Université de Liège). Mesin gambarnya adalah paket R lithoglyph dan Strativis, yang dibangun di atas StratigrapheR (Wouters et al. 2021, The R Journal), dan di-porting ke JavaScript sehingga aplikasi berjalan luring tanpa R. Simbol, pola dan warna mengikuti konvensi yang dihimpun, misalnya, dalam legenda log Sedimentology Utrecht dan Nichols (2009), Sedimentology and Stratigraphy.

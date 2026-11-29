@@ -1,0 +1,2 @@
+- PDF i jego podgląd są teraz rysowane w języku aplikacji: nagłówki kolumn, legenda, skala i numery stron.
+- Teksty w każdym piśmie (polskie znaki, turecki, cyrylica, japoński, arabski, urdu, hindi) są teraz poprawnie drukowane w PDF.

@@ -1,0 +1,2 @@
+- Mejoras de estabilidad en la brújula-clinómetro, ubicación GPS aproximada, diseño de varias columnas e icono adaptable.
+- Exportación a R mejorada (proxy.csv, curves_wide.csv y compatibilidad con StratigrapheR, WaverideR, astrochron y DecomposeR).

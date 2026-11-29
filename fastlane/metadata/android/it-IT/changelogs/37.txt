@@ -1,0 +1,5 @@
+- Tour rapido interattivo in 5 passi al primo avvio.
+- Manuale offline ricercabile con nuovo capitolo FAQ.
+- Ripristino completo da backup .zip comprensivo di sezioni e foto di affioramento.
+- Modifica degli strati e scorrimento miniature molto più fluidi.
+- Pulsanti diretti per valutare l'app e inviare feedback.

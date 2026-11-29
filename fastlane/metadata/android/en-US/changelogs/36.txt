@@ -1,0 +1,2 @@
+- Improved compass-clinometer orientation lock, approximate GPS location support, multi-column page layout handling, and adaptive launcher icon.
+- Enhanced R export (proxy.csv, curves_wide.csv, Dunham phi, and ready-to-run workflows for StratigrapheR, WaverideR, astrochron, and DecomposeR).

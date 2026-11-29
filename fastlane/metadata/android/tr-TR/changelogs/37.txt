@@ -1,0 +1,5 @@
+- İlk açılışta 5 adımlı etkileşimli Hızlı Tur.
+- Anında aranabilir çevrimdışı Kılavuz ve yeni SSS bölümü.
+- Mostra fotoğrafları dahil tam .zip yedek geri yükleme.
+- Çok daha akıcı tabaka düzenleme ve küçük resim kaydırma.
+- Uygulamayı değerlendirme ve geri bildirim gönderme seçenekleri.

@@ -1,0 +1,5 @@
+- Visite rapide interactive en 5 étapes au premier lancement (accessible à tout moment depuis le menu).
+- Manuel hors ligne avec barre de recherche instantanée et chapitre FAQ.
+- Restauration complète des sauvegardes .zip (coupes + photos d'affleurement).
+- Édition des bancs et défilement des vignettes nettement plus fluides.
+- Boutons Noter Strativis et Envoyer un avis.

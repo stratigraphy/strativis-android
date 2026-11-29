@@ -17,7 +17,7 @@
 <div id="menu" class="menu hidden">
   <button data-act="new">New section</button>
   <button data-act="duplicate">Duplicate section</button>
-  <button data-act="open">Open project(s)&hellip;</button>
+  <button data-act="open">Open project / backup (.json, .zip)&hellip;</button>
   <button data-act="save">Save section (.strata.json)</button>
   <button data-act="export">Export section for R (ZIP)</button>
   <button data-act="export-all">Export all sections (ZIP)</button>
@@ -26,13 +26,15 @@
   <button data-act="svg">Export pages as SVG</button>
   <button data-act="example">Add example section</button>
   <button data-act="delete">Delete section</button>
-  <button data-act="donate">♥ Support Strativis (donate)</button>
-  <button data-act="language">Language</button>
+  <button data-act="tour">Quick tour</button>
   <button data-act="manual">Manual</button>
+  <button data-act="language">Language</button>
+  <button data-act="rate">&#9733; Rate Strativis</button>
+  <button data-act="feedback">Send feedback</button>
   <button data-act="about">About</button>
 </div>
 <input type="file" id="file-csv" accept=".csv,.txt,.tsv,text/csv,text/plain" class="hidden">
-<input type="file" id="file-open" accept=".json,application/json,text/plain" multiple class="hidden">
+<input type="file" id="file-open" accept=".json,.zip,application/json,application/zip,application/x-zip-compressed,text/plain" multiple class="hidden">
 
 <main>
   <section id="tab-section" class="tab">
@@ -62,7 +64,7 @@
     <label class="lang-row"><span>Language</span> <select id="lang-sel" data-no-i18n></select></label>
     <h2>Statistics</h2>
     <div id="stats" class="card stats-box"></div>
-    <p class="hint about-foot">Strativis is free. <button id="about-link" class="linkbtn">About and donations</button></p>
+    <p class="hint about-foot">Strativis is free. <button id="about-link" class="linkbtn">About</button></p>
   </section>
 
   <section id="tab-beds" class="tab hidden">

@@ -1,0 +1,2 @@
+- Peningkatan kunci orientasi kompas-klinometer, dukungan lokasi GPS perkiraan, tata letak multi-kolom, dan ikon adaptif.
+- Ekspor R yang ditingkatkan (proxy.csv, curves_wide.csv, serta integrasi StratigrapheR, WaverideR, astrochron, dan DecomposeR).

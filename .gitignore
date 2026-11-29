@@ -26,3 +26,13 @@ keystore.properties
 
 # Google Play notes kept only on the developer's PC
 PLAY_STORE_GUIDE.txt
+
+# iOS XcodeGen & build artefacts
+ios/*.xcodeproj/
+ios/build/
+ios/Payload/
+*.ipa
+
+# Built standalone web folder
+site/
+

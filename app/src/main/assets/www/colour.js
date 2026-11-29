@@ -111,7 +111,9 @@ export function openColourPicker(opts) {
   const body = el('div', 'sheet-body');
   ov.appendChild(body);
   const head = el('div', 'row-head');
-  head.append(el('h2', '', opts.title || 'Colour'), el('span', 'spacer'));
+  const h2 = el('h2');
+  h2.textContent = opts.title || 'Colour';
+  head.append(h2, el('span', 'spacer'));
   const close = el('button', 'small', 'Cancel');
   head.appendChild(close);
   body.appendChild(head);
@@ -162,6 +164,7 @@ export function openColourPicker(opts) {
   function done() {
     ov.remove();
   }
+  ov._close = done;
   close.addEventListener('click', done);
   use.addEventListener('click', () => {
     addRecent(current);
@@ -177,7 +180,9 @@ export function openColourPicker(opts) {
     for (const [nm, hex] of Object.entries(opts.schemes)) {
       if (!hex) { continue; }
       const w = el('div', 'swlab');
-      w.append(swatch(hex, nm, (h) => setCurrent(h)), el('small', '', nm));
+      const sm = el('small');
+      sm.textContent = nm;
+      w.append(swatch(hex, nm, (h) => setCurrent(h)), sm);
       row.appendChild(w);
     }
     pp.appendChild(row);
@@ -282,7 +287,6 @@ export function openColourPicker(opts) {
   const pin = el('input');
   pin.type = 'file';
   pin.accept = 'image/*';
-  pin.setAttribute('capture', 'environment');
   pin.className = 'hidden';
   const take = el('button', '', 'Take or choose a photo');
   const note = el('p', 'hint', 'Tap the photo where the rock is clean and in daylight. The colour is averaged over the circle.');
@@ -301,11 +305,20 @@ export function openColourPicker(opts) {
   pin.addEventListener('change', async () => {
     const f = pin.files[0];
     if (!f) { return; }
+    const url = URL.createObjectURL(f);
     try {
-      const big = await createImageBitmap(f, { imageOrientation: 'from-image' });
-      const scale = Math.min(1, 1600 / Math.max(big.width, big.height));
-      bmp = await createImageBitmap(big, { resizeWidth: Math.round(big.width * scale), resizeHeight: Math.round(big.height * scale) });
-      big.close && big.close();
+      const img = await new Promise((res, rej) => {
+        const i = new Image();
+        i.onload = () => res(i);
+        i.onerror = () => rej(new Error('not an image'));
+        i.src = url;
+      });
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      bmp = cv;
       pc.width = bmp.width;
       pc.height = bmp.height;
       pc.classList.remove('hidden');
@@ -315,6 +328,8 @@ export function openColourPicker(opts) {
       sample();
     } catch (err) {
       note.textContent = T('Could not read the photo') + ': ' + err.message;
+    } finally {
+      URL.revokeObjectURL(url);
     }
     pin.value = '';
   });

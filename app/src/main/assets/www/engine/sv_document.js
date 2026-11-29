@@ -4,7 +4,7 @@
 
 import {
   openDevice, devCur, devSet, par, plotNew, plotWindow, text, segments, rect,
-  polygon, strwrap, NullBackend, PdfBackend, arrows
+  polygon, strwrap, NullBackend, PdfBackend, arrows, strwidth, textTranslated
 } from './rgfx.js';
 import { isNA, nrow, unique, dfToRows as dfToRowsLocal } from './rbase.js';
 import { stratColumn } from './lg_column.js';
@@ -397,7 +397,9 @@ export function strataPlan(project) {
   }
   const innerW = W - 2 * g.margin;
   const auto = o.panels === 'auto';
-  let P = auto ? Math.max(1, Math.floor(innerW / pw)) : Math.max(1, asIntegerR(o.panels));
+  const maxFitPanels = Math.max(1, Math.floor(innerW / pw));
+  const reqPanels = auto ? maxFitPanels : Math.max(1, asIntegerR(o.panels));
+  let P = Math.min(reqPanels, maxFitPanels);
   const items = o.legend ? legendItems(p) : null;
   const legH = o.legend ? legendHeight(items, innerW) : 0;
   let yBase = Math.min(...p.beds.base);
@@ -480,7 +482,7 @@ export function strataPlan(project) {
   return {
     width: W, height: H, scale: s, m_per_in: mPerIn, pages,
     panel_width: pw, panels: P, legend_height: legH, legend_items: items,
-    too_wide: pw > innerW + 1e-9
+    too_wide: (auto ? pw : reqPanels * pw) > innerW + 1e-9
   };
 }
 
@@ -584,7 +586,8 @@ export function drawTitle(p, plan, k, w, h) {
     }
   }
   // Scale and scale bar
-  text(w, h - 0.2, 'Vertical scale 1:' + formatBigMark(plan.scale), { adj: [1, 0.5], cex: 0.8 });
+  const vs = 'Vertical scale 1:' + formatBigMark(plan.scale);
+  text(w, h - 0.2, vs, { adj: [1, 0.5], cex: fitCex(vs, 0.8, 1.3) });
   const cand = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
   let len = cand.filter((c) => c / plan.m_per_in <= 1.2);
   len = len.length > 0 ? len[len.length - 1] : cand[0];
@@ -600,8 +603,8 @@ export function drawTitle(p, plan, k, w, h) {
   const pc = palaeocurrents(p);
   if (p.options.rose === true && pc.length >= 2) {
     const st = roseDiagram(pc, w - 1.75, h / 2 - 0.02, { radius: 0.36, bin: p.options.rose_bin, upi: [1, 1] });
-    text(w, 0.16, 'Palaeocurrents: n = ' + st.n + ', mean ' + formatRealR(roundHalfEven(st.mean)) + '\u00b0',
-      { adj: [1, 0.5], cex: 0.6 });
+    const pl = 'Palaeocurrents: n = ' + st.n + ', mean ' + formatRealR(roundHalfEven(st.mean)) + '\u00b0';
+    text(w, 0.16, pl, { adj: [1, 0.5], cex: fitCex(pl, 0.6, 2.2) });
   }
   // Stereonet of the orientation measurements
   const oo = p.orientations;
@@ -611,7 +614,7 @@ export function drawTitle(p, plan, k, w, h) {
   }
   const sch = p.options.colours;
   if (sch !== 'none') {
-    text(w, by - 0.25, 'Colours: ' + sch, { adj: [1, 0.5], cex: 0.6, col: 'grey30' });
+    text(w, by - 0.25, 'Colours: ' + sch, { adj: [1, 0.5], cex: fitCex('Colours: ' + sch, 0.6, 1.3), col: 'grey30' });
   }
   segments(0, 0.04, w, 0.04, { lwd: 0.8 });
 }
@@ -711,7 +714,7 @@ export function drawPanel(p, y0, y1, x0, ytopIn, plan) {
   const g = GEO;
   const cut = cutInterval(p, y0, y1);
   const lv = unitLevels(p);
-  const uw = lv.length * g.unit_w;
+  const uw = Math.min(lv.length * g.unit_w, Math.max(0, W - x0 - 1.0));
   const logH = (y1 - y0) / plan.m_per_in;
   // free space below the base of the section only (not where a page cuts it)
   const pad = y0 <= Math.min(...p.beds.base) + 1e-9 ? g.pad : 0;
@@ -972,10 +975,22 @@ export function drawLegend(items, w, h, p) {
       const yc = y - Math.floor((k - 1) / ncol) * g.leg_row - g.leg_row / 2;
       legendKey({ type: it.type[k - 1], name: it.name[k - 1], colour: it.colour[k - 1] }, cx, yc, p);
       const lab = it.type[k - 1] === 'orientation' ? oriLabel(it.name[k - 1]) : label(it.name[k - 1]);
-      text(cx + 0.55, yc, lab, { adj: [0, 0.5], cex: 0.62 });
+      text(cx + 0.55, yc, lab, { adj: [0, 0.5], cex: fitCex(lab, 0.62, cw - 0.62) });
     }
     y = y - Math.ceil(nit / ncol) * g.leg_row;
   }
+}
+
+// app extra: the cex of a translated label wider than maxIn inches, made
+// smaller to fit (whole points, at least 4 pt); untranslated labels keep cex
+function fitCex(lab, cex, maxIn) {
+  if (!textTranslated() || !(maxIn > 0)) { return cex; }
+  const sw = strwidth(lab, { cex, units: 'inches' });
+  if (sw <= maxIn) { return cex; }
+  const d = devCur();
+  const unit = d.ps * d.cex;
+  const size = Math.floor(unit * cex + 0.5);
+  return Math.max(4, Math.floor(size * maxIn / sw)) / unit;
 }
 
 /** .legend_key(it, x, y, p): the key of one legend item {type, name, colour}. */

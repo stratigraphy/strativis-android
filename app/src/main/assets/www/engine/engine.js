@@ -230,10 +230,11 @@ export function engineBedThumbs(project) {
     const prev = devCur();
     try {
       if (W === null) {
-        // width of the drawing (the same for every bed: same columns)
+        // width of the drawing (from the whole section, so moving the top bed never shifts widths)
         openDevice(new NullBackend(), 30, H);
         par({ mai });
-        const m = stratColumn(cut.beds, args);
+        const allSym = p.symbols && p.symbols.dt && p.symbols.dt.length ? p.symbols : null;
+        const m = stratColumn(p.beds, { ...a, symbols: allSym, header: false, pad: 0.03, reliefBeds: p.beds });
         W = Math.max(...m.columns.x1) + 0.12 + mai[1] + mai[3];
       }
       const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;

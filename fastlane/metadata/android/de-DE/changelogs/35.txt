@@ -1,0 +1,2 @@
+- PDF und Vorschau werden jetzt in der Sprache der App gezeichnet: Spaltenköpfe, Legende, Maßstab und Seitenzahlen.
+- Texte in jeder Schrift (Polnisch, Türkisch, Kyrillisch, Japanisch, Arabisch, Urdu, Hindi) erscheinen jetzt korrekt im PDF.

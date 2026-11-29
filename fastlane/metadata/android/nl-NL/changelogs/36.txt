@@ -1,0 +1,2 @@
+- Verbeterde kompas-clinometer vergrendeling, ondersteuning voor geschatte GPS-locatie, meerkolomslay-out en adaptief pictogram.
+- Uitgebreide R-export (proxy.csv, curves_wide.csv en workflows voor StratigrapheR, WaverideR, astrochron en DecomposeR).

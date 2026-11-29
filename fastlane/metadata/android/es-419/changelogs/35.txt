@@ -1,0 +1,2 @@
+- El PDF y su vista previa se dibujan ahora en el idioma de la aplicación: encabezados de columna, leyenda, escala y números de página.
+- Los textos en cualquier escritura (polaco, turco, cirílico, japonés, árabe, urdu, hindi) se imprimen ya correctamente en el PDF.
