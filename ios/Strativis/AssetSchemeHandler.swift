@@ -10,22 +10,6 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "strativis"
     static let startURL = URL(string: "strativis://app/index.html")!
 
-    /// The iOS edition of the shared web app, served in place of www/edition.js
-    /// (which carries the PayPal donation link of the direct Android build).
-    /// App Store Review Guideline 3.1.1: no external donation link, so no
-    /// support menu item and no rating link to another store either.
-    static let iosEdition = """
-        // iOS (App Store) edition, served by AssetSchemeHandler.swift in place of edition.js
-        export const PLAY_STORE = false;
-        export const SUPPORT_URL = '';
-        export const SUPPORT_MENU_TEXT = '';
-        export const ABOUT_FOOT_TEXT = 'About';
-        export function editionSupportBlock() {
-          return `<p><b>Strativis is free.</b> No adverts, no account, no data leaves your phone.</p>`;
-        }
-
-        """
-
     private let root: URL
     private let rootPrefix: String
     private var stopped = Set<ObjectIdentifier>()
@@ -72,12 +56,6 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         if path.isEmpty || path.hasSuffix("/") {
             path += "index.html"
-        }
-        if path == "edition.js" {
-            let head = urlSchemeTask.request.httpMethod?.uppercased() == "HEAD"
-            send(urlSchemeTask, key: key, url: url, status: 200, type: AssetSchemeHandler.mime(path),
-                 body: Data(AssetSchemeHandler.iosEdition.utf8), headOnly: head)
-            return
         }
         let file = root.appendingPathComponent(path).resolvingSymlinksInPath().standardizedFileURL
         let inside = !path.contains("..") && file.path.hasPrefix(rootPrefix)

@@ -14,6 +14,8 @@ settings:
     # Raise by 1 for every upload to App Store Connect (the cloud build does this by itself).
     CURRENT_PROJECT_VERSION: "37"
     SWIFT_VERSION: "5.0"
+    # the post-build script edits the copied web app
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
     TARGETED_DEVICE_FAMILY: "1,2"
 targets:
   Strativis:
@@ -26,6 +28,25 @@ targets:
       - path: ../app/src/main/assets/www
         type: folder
         buildPhase: resources
+    postBuildScripts:
+      # The App Store edition of the web app: web/edition.js replaces www/edition.js (which
+      # carries the donation link of the direct Android build), and the translations lose the
+      # strings of the Google Play and donation buttons. The build stops if any is left, so
+      # the iOS app contains no hidden donation or other-store features (Guidelines 3.1.1, 5.6).
+      - name: iOS edition of the web app
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          W="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/www"
+          cp "${SRCROOT}/web/edition.js" "$W/edition.js"
+          for f in "$W"/lang/*.js; do
+            grep -v -E 'Google Play|PayPal|donat|Support Strativis|About and donations|Rate Strativis' "$f" > "$f.tmp" || true
+            mv "$f.tmp" "$f"
+          done
+          if grep -r -i -l -E 'paypal|donat|google play|play store|market://|play\.google' "$W"; then
+            echo "error: donation or Google Play text left in the iOS web app (files above)"
+            exit 1
+          fi
     info:
       path: Strativis/Info.plist
       properties:

@@ -158,7 +158,6 @@ final class WebViewController: UIViewController {
           window.AndroidBridge = {
             startOrientation: function () { if (!MOTION) { return false; } post({ type: 'startOrientation' }); return true; },
             stopOrientation: function () { post({ type: 'stopOrientation' }); },
-            donationsEnabled: function () { return false; },
             saveFile: function (name, mime, base64) { post({ type: 'saveFile', name: String(name), mime: String(mime), data: base64 }); }
           };
           var seq = 0;

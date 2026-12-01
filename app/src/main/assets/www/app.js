@@ -7,7 +7,7 @@ import { unitRank } from './engine/sv_document.js';
 import { drawMiniBed } from './minibed.js';
 import { openColourPicker } from './colour.js';
 import { makeZip, readZip } from './zip.js';
-import { PLAY_STORE, SUPPORT_MENU_TEXT, ABOUT_FOOT_TEXT, editionSupportBlock } from './edition.js';
+import { PLAY_STORE, SUPPORT_MENU_TEXT, ABOUT_FOOT_TEXT, RATE_URL, RATE_MENU_TEXT, RATE_LABEL, editionSupportBlock } from './edition.js';
 import { setupPdfText } from './pdftext.js';
 import { openHelp } from './help.js';
 import { t as T, term, loadLang, savedLang, saveLang, translatePage, LANGS, getLang } from './i18n.js';
@@ -2456,11 +2456,11 @@ function openUnit(k) {
 
 // About, rating and feedback ####
 const APP_VERSION = '1.8.3';
-const PLAY_URL = (window.AndroidBridge ? 'market://details?id=sedimentary.logs' : 'https://play.google.com/store/apps/details?id=sedimentary.logs');
 const FEEDBACK_URL = 'mailto:strativisuals@gmail.com?subject=' + encodeURIComponent('Strativis ' + APP_VERSION + ' feedback');
 function aboutSupportHtml() {
-  const rateBtn = PLAY_STORE
-    ? `<a class="act-pill rate" href="${PLAY_URL}">\u2605 ${escapeHtml(T('Rate on Google Play'))}</a>`
+  // store rating link: only some editions have one (edition.js)
+  const rateBtn = RATE_URL
+    ? `<a class="act-pill rate" href="${RATE_URL}">\u2605 ${escapeHtml(T(RATE_LABEL))}</a>`
     : '';
   const fbBtn = `<a class="act-pill" href="${FEEDBACK_URL}">\u2709 ${escapeHtml(T('Send feedback'))}</a>`;
   return `${editionSupportBlock()}<div class="about-actions">${rateBtn}${fbBtn}</div>`;
@@ -2677,7 +2677,7 @@ async function menuAction(act) {
   } else if (act === 'manual') {
     openHelp('start', () => openTour(0));
   } else if (act === 'rate') {
-    openExternalLink(PLAY_URL);
+    openExternalLink(RATE_URL);
   } else if (act === 'feedback') {
     openExternalLink(FEEDBACK_URL);
   } else if (act === 'about' || act === 'support') {
@@ -2735,18 +2735,22 @@ async function importProjectOrZip(f) {
     : T('Restored {n} section(s)', { n: projects.length }));
 }
 function wire() {
-  if (!PLAY_STORE) {
-    const r = document.querySelector('#menu [data-act="rate"]');
-    if (r) { r.remove(); }
-    if (SUPPORT_MENU_TEXT) {
-      const ab = document.querySelector('#menu [data-act="about"]');
-      const sb = document.createElement('button');
-      sb.dataset.act = 'support';
-      sb.textContent = SUPPORT_MENU_TEXT;
-      if (ab && ab.parentNode) { ab.parentNode.insertBefore(sb, ab); }
-    }
-    if (ABOUT_FOOT_TEXT) { $('#about-link').textContent = ABOUT_FOOT_TEXT; }
+  // menu items that only some editions have (edition.js)
+  if (RATE_MENU_TEXT) {
+    const fb = document.querySelector('#menu [data-act="feedback"]');
+    const rb = document.createElement('button');
+    rb.dataset.act = 'rate';
+    rb.textContent = T(RATE_MENU_TEXT);
+    if (fb && fb.parentNode) { fb.parentNode.insertBefore(rb, fb); }
   }
+  if (SUPPORT_MENU_TEXT) {
+    const ab = document.querySelector('#menu [data-act="about"]');
+    const sb = document.createElement('button');
+    sb.dataset.act = 'support';
+    sb.textContent = SUPPORT_MENU_TEXT;
+    if (ab && ab.parentNode) { ab.parentNode.insertBefore(sb, ab); }
+  }
+  if (ABOUT_FOOT_TEXT) { $('#about-link').textContent = ABOUT_FOOT_TEXT; }
   for (const b of $$('.tabs button')) { b.addEventListener('click', () => showTab(b.dataset.tab)); }
   $('#btn-menu').addEventListener('click', () => $('#menu').classList.toggle('hidden'));
   for (const b of $$('#menu button')) { b.addEventListener('click', () => menuAction(b.dataset.act)); }

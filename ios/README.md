@@ -12,7 +12,7 @@ shared UI, drawing engine or R export (`sv_export.js`) updates both Android and 
 | Rotation vector sensor + portrait lock      | Core Motion (gravity × magnetic field) + portrait lock     |
 | "Save as" dialog (`ACTION_CREATE_DOCUMENT`) | "Save to Files" dialog (`UIDocumentPickerViewController`)  |
 | Camera through `PhotoProvider.java`         | Native iOS Camera & Photo Library sheet                    |
-| Play build without donation link            | iOS edition: `AssetSchemeHandler.swift` serves its own `edition.js` (no donation or Google Play link, Guideline 3.1.1) |
+| Play build without donation link            | iOS edition: the build copies `web/edition.js` over `www/edition.js` and removes the donation and Google Play strings from the translations (postBuildScripts in `project.yml`); the build fails if any is left. The iOS app has no switched-off features (Guidelines 3.1.1 and 5.6) |
 
 Bundle identifier: `org.strativis.app`. Targets iOS 15.0 or newer, universal for iPhone and iPad.
 
